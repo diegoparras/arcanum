@@ -17,7 +17,7 @@ const { sendError } = require('../src/lib/http');
 // Como lo exporta ARCA: Windows-1252, ';', coma decimal, encabezados con tildes y una fila de total.
 const CSV = Buffer.from([
   'CUIT Agente Ret./Perc.;Denominación Agente;Impuesto;Descripción Impuesto;Régimen;Descripción Régimen;Fecha Ret./Perc.;Número Certificado;Descripción Operación;Importe Ret./Perc.;Número Comprobante;Fecha Comprobante',
-  '30500010912;BANCO DEL RIO SA;767;SICORE - IVA;493;Percepción IVA RG 2408;05/06/2026;000123;Percepción;1.500,00;0001-00012345;05/06/2026',
+  '30314159264;BANCO DEL RIO SA;767;SICORE - IVA;493;Percepción IVA RG 2408;05/06/2026;000123;Percepción;1.500,00;0001-00012345;05/06/2026',
   '30999999991;OTRO AGENTE SA;217;SICORE - GANANCIAS;078;Retención Ganancias;20/06/2026;000999;Retención;4.000,00;;',
   ';;;;;;;;Total;5.500,00;;',
 ].join('\r\n'), 'latin1');
@@ -27,7 +27,7 @@ test('parser: encabezados por palabra clave, Latin-1, coma decimal, sin la fila 
   assert.strictEqual(r.length, 2);
   assert.deepStrictEqual(r[0], {
     fecha: '2026-06-05', impuesto: 767, impuestoDesc: 'SICORE - IVA', regimen: 493, regimenDesc: 'Percepción IVA RG 2408', tipo: 'percepcion',
-    agenteCuit: '30500010912', agente: 'BANCO DEL RIO SA', certificado: '000123', comprobante: '0001-00012345', fechaComprobante: '2026-06-05', importe: 1500,
+    agenteCuit: '30314159264', agente: 'BANCO DEL RIO SA', certificado: '000123', comprobante: '0001-00012345', fechaComprobante: '2026-06-05', importe: 1500,
   });
   assert.strictEqual(r[1].tipo, 'retencion');
   assert.strictEqual(r[1].importe, 4000);
@@ -91,7 +91,7 @@ test('corrida de retenciones: su receta, sus variables, la clave solo en secreto
   assert.strictEqual(r.cobertura.credencial, true);
   assert.deepStrictEqual(r.retenciones[0], {
     fecha: '2026-06-05', impuesto: '767 - SICORE - IVA', codigoImpuesto: 767, regimen: '493 - Percepción IVA RG 2408', codigoRegimen: 493, tipo: 'Percepción',
-    importe: 1500, cuitAgente: '30500010912', agente: 'BANCO DEL RIO SA', certificado: '000123', comprobante: '0001-00012345', fechaComprobante: '2026-06-05',
+    importe: 1500, cuitAgente: '30314159264', agente: 'BANCO DEL RIO SA', certificado: '000123', comprobante: '0001-00012345', fechaComprobante: '2026-06-05',
   });
 });
 
