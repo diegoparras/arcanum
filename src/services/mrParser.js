@@ -1,8 +1,10 @@
 'use strict';
 
-// Parser de lo que entrega Mis Retenciones de ARCA: el CSV que exporta la consulta (separador ';'
-// o ',', coma decimal, encabezados en castellano con o sin tildes), ese CSV dentro de un ZIP, o un
-// JSON (si la receta pide los datos directo, como hace Mis Comprobantes).
+// Parser de lo que entrega Mis Retenciones de ARCA. La receta por defecto pide los datos a la API
+// de la version nueva del servicio (api/retenciones-page): un JSON { page, retenciones: [...] }
+// con el importe en numero (negativo en las anulaciones) y el impuesto y el regimen solo como
+// codigo. Tambien acepta un CSV (separador ';' o ',', coma decimal, encabezados en castellano con
+// o sin tildes) o ese CSV dentro de un ZIP, por si una receta editada exporta en vez de pedir.
 //
 // Como en Mis Comprobantes, los encabezados se reconocen por palabra clave y no por posicion.
 
@@ -27,8 +29,27 @@ const CAMPOS = [
   ['agente', [['denominacion'], ['razon', 'social'], ['agente'], ['retenedor']], ['cuit']],
   ['certificado', [['certificado']], []],
   ['comprobante', [['numero', 'comprobante'], ['nro', 'comprobante'], ['comprobante']], ['fecha', 'tipo']],
-  ['tipoComprobante', [['tipo', 'comprobante']], []],
+  ['tipoComprobante', [['tipo', 'comprobante'], ['descripcion', 'comprobante']], []],
 ];
+
+// La API trae el impuesto solo como codigo: el nombre sale de esta tabla (la lista del desplegable
+// "Impuesto" del servicio, relevada el 2026-11-30, mas el 30, que la API devuelve para IVA).
+const IMPUESTOS = {
+  30: 'IVA',
+  172: 'Impuesto a la transferencia de inmuebles',
+  216: 'SIRE - IVA',
+  217: 'Ganancias',
+  218: 'Ganancias - Beneficiarios del exterior',
+  219: 'Bienes Personales',
+  222: 'Donaciones y otras liberalidades',
+  353: 'Contribuciones de la seguridad social',
+  466: 'Premios de juegos y concursos deportivos',
+  767: 'SICORE - Retenciones y percepciones',
+  787: 'Ganancias - Art. 79 inc. a, b y c',
+  939: 'Percepción Impuesto PAIS',
+  2421: 'Impuesto a los combustibles líquidos',
+  2475: 'Impuesto al dióxido de carbono',
+};
 
 /** Encabezados -> { campo: encabezado } (cada encabezado se usa una sola vez). */
 function mapear(encabezados) {
@@ -99,7 +120,7 @@ function desdeObjetos(objs) {
     out.push({
       fecha: f,
       impuesto: imp1.codigo,
-      impuestoDesc: (m.impuestoDesc ? String(o[m.impuestoDesc] || '') : imp1.desc || '').slice(0, 120) || null,
+      impuestoDesc: (m.impuestoDesc ? String(o[m.impuestoDesc] || '') : imp1.desc || IMPUESTOS[imp1.codigo] || '').slice(0, 120) || null,
       regimen: reg1.codigo,
       regimenDesc: (m.regimenDesc ? String(o[m.regimenDesc] || '') : reg1.desc || '').slice(0, 160) || null,
       tipo: /percep/.test(textoTipo) ? 'percepcion' : /reten/.test(textoTipo) ? 'retencion' : null,
@@ -129,6 +150,12 @@ function desdeArchivo(buf, nombre = '') {
   if (/\.json$/i.test(nombre) || t.startsWith('{') || t.startsWith('[')) {
     const j = JSON.parse(t);
     const lista = Array.isArray(j) ? j : j.retenciones || j.datos || j.data || j.resultado || [];
+    // La API pagina (tope 2000 por pedido): si dice que hay mas de las que vinieron, guardar esto
+    // dejaria el periodo a medias y pareceria completo.
+    const total = Number(j && j.page && j.page.totalElements);
+    if (Array.isArray(lista) && Number.isFinite(total) && total > lista.length) {
+      throw Object.assign(new Error(`ARCA tiene ${total} retenciones en el período y devolvió ${lista.length}: achicá el tramo (ARCANUM_MC_TRAMO_DIAS)`), { httpStatus: 422 });
+    }
     return desdeObjetos(Array.isArray(lista) ? lista : []);
   }
   return desdeObjetos(parsearCsv(texto));
@@ -139,4 +166,4 @@ function claveDe(r) {
   return [r.agenteCuit || '', r.certificado || '', r.fecha, r.impuesto ?? '', r.regimen ?? '', r.importe, r.comprobante || ''].join('|');
 }
 
-module.exports = { desdeArchivo, desdeObjetos, mapear, importe, fecha, claveDe };
+module.exports = { desdeArchivo, desdeObjetos, mapear, importe, fecha, claveDe, IMPUESTOS };

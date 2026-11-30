@@ -23,6 +23,14 @@ Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 - En Sincronizaciones, "Qué" se ve en castellano (Emitidos y recibidos, Mis Retenciones).
 - Con "Mis Retenciones" elegido en Sincronizar, la ayuda del rango habla de Mis Retenciones (antes
   quedaba el texto de emitidos y recibidos).
+- **La receta de Mis Retenciones, rehecha sobre la página real de ARCA.** En vez de llenar el
+  formulario y exportar (ARCA solo exporta a Excel .xls y en diferido), le pide los datos a la misma
+  API que usa la página: tres pedidos por tramo (impositivas, seguridad social y aduaneras) traen
+  todos los impuestos juntos, en un solo ingreso. Un impuesto sin datos ya no corta la corrida.
+- El parser de Mis Retenciones lee la respuesta de esa API: importes negativos de las anulaciones,
+  nombre del impuesto a partir del código, tipo de comprobante; y si ARCA tiene más filas de las que
+  devolvió (tope 2000 por pedido), la corrida falla en vez de guardar el período a medias.
+- La corrida de Mis Retenciones pasa también las fechas en AAAA-MM-DD (`desde_iso`, `hasta_iso`).
 
 ## [2.5.0] - 2026-11-30
 

@@ -38,6 +38,58 @@ test('parser: encabezados por palabra clave, Latin-1, coma decimal, sin la fila 
   assert.deepStrictEqual([j[0].fecha, j[0].importe, j[0].impuesto], ['2026-06-05', 12.5, 767]);
 });
 
+// Como responde la API de la version nueva de Mis Retenciones (api/retenciones-page), relevada en
+// vivo el 2026-11-30: los nombres de campo y los tipos son los reales; los valores, inventados.
+const API = {
+  page: { size: 2000, number: 0, totalElements: 3, totalPages: 1 },
+  retenciones: [
+    { cuitAgenteRetencion: 30314159264, impuestoRetenido: 767, codigoRegimen: 493, fechaRetencion: '2026-10-05T00:00:00', numeroCertificado: '0000000123',
+      descripcionOperacion: 'PERCEPCION', importeRetenido: 1500, numeroComprobante: '0000012345', codigoComprobante: 1, descripcionComprobante: 'FACTURA',
+      fechaComprobante: '2026-10-05T00:00:00', fechaIngreso: '2026-10-06T00:00:00', codSeguridad: '1234' },
+    { cuitAgenteRetencion: 30314159264, impuestoRetenido: 767, codigoRegimen: 493, fechaRetencion: '2026-10-20T00:00:00', numeroCertificado: '0000000456',
+      descripcionOperacion: 'PERCEPCION', importeRetenido: -1500, numeroComprobante: '0000000077', codigoComprobante: 3, descripcionComprobante: 'NOTA DE CREDITO',
+      fechaComprobante: '2026-10-20T00:00:00', fechaIngreso: '2026-10-21T00:00:00', codSeguridad: '5678' },
+    { cuitAgenteRetencion: 30999999991, impuestoRetenido: 217, codigoRegimen: 110, fechaRetencion: '2026-10-28T00:00:00', numeroCertificado: '0000000999',
+      descripcionOperacion: 'RETENCION', importeRetenido: 4000.5, numeroComprobante: '0000000001', codigoComprobante: 99, descripcionComprobante: 'ORDEN DE PAGO',
+      fechaComprobante: '2026-10-28T00:00:00', fechaIngreso: '2026-10-29T00:00:00', codSeguridad: '9012' },
+  ],
+};
+
+test('parser: la respuesta JSON de la API de Mis Retenciones (campos reales)', () => {
+  const r = mr.desdeArchivo(Buffer.from(JSON.stringify(API)), 'mis-retenciones-impositivas.json');
+  assert.strictEqual(r.length, 3);
+  assert.deepStrictEqual(r[0], {
+    fecha: '2026-10-05', impuesto: 767, impuestoDesc: 'SICORE - Retenciones y percepciones', regimen: 493, regimenDesc: null, tipo: 'percepcion',
+    agenteCuit: '30314159264', agente: null, certificado: '0000000123', comprobante: 'FACTURA 0000012345', fechaComprobante: '2026-10-05', importe: 1500,
+  });
+  // Una anulacion llega con el importe en negativo y no se pisa con la original.
+  assert.strictEqual(r[1].importe, -1500);
+  assert.notStrictEqual(mr.claveDe(r[0]), mr.claveDe(r[1]));
+  assert.deepStrictEqual([r[2].tipo, r[2].impuesto, r[2].impuestoDesc, r[2].importe], ['retencion', 217, 'Ganancias', 4000.5]);
+  // Periodo sin nada: la API devuelve la lista vacia y eso son 0 retenciones, no un error.
+  assert.deepStrictEqual(mr.desdeArchivo(Buffer.from(JSON.stringify({ page: { size: 2000, number: 0, totalElements: 0, totalPages: 0 }, retenciones: [] })), 'x.json'), []);
+});
+
+test('parser: si ARCA dice que hay mas filas de las que vinieron, falla en vez de guardar la mitad', () => {
+  const cortada = { ...API, page: { ...API.page, totalElements: 2500, totalPages: 2 } };
+  assert.throws(() => mr.desdeArchivo(Buffer.from(JSON.stringify(cortada)), 'x.json'), /2500/);
+});
+
+test('receta: pide los datos a la API (impositivas, seguridad social y aduaneras) con las fechas en AAAA-MM-DD', () => {
+  const pasos = RECETA_RETENCIONES.pasos;
+  assert.ok(!pasos.some((p) => p.do === 'download'), 'ya no exporta: la exportacion de ARCA es un .xls asincronico');
+  const fetches = pasos.filter((p) => p.do === 'fetch');
+  assert.deepStrictEqual(fetches.map((p) => /tipoImpuesto=([A-Z]+)/.exec(p.url)[1]), ['IMP', 'SS', 'ADU']);
+  for (const p of fetches) {
+    assert.match(p.url, /^api\/retenciones-page\?/);
+    assert.match(p.url, /cuitRetenido=\{\{var:cuit\}\}/);
+    assert.match(p.url, /fechaRetencionDesde=\{\{var:desde_iso\}\}&fechaRetencionHasta=\{\{var:hasta_iso\}\}/);
+    assert.match(p.url, /size=2000/);
+    assert.ok(p.name && p.objetivo, 'cada pedido guarda su archivo y dice para que es');
+  }
+  for (const p of pasos) assert.ok(p.objetivo || ['human_if', 'wait_url', 'switch_tab'].includes(p.do), `paso ${p.do} sin objetivo`);
+});
+
 function repoFalso({ credencial = { cuit: '20314159269', cuit_login: '20314159269', clave_cifrada: 'cif:clave-real' } } = {}) {
   const r = {
     corridas: {}, retenciones: [], siguiente: 1,
@@ -81,7 +133,7 @@ test('corrida de retenciones: su receta, sus variables, la clave solo en secreto
   assert.strictEqual(repo.corridas[c.id].cantidad, 2);
   const ini = fb.iniciados[0];
   assert.deepStrictEqual(ini.receta, RECETA_RETENCIONES.pasos);
-  assert.deepStrictEqual(ini.variables, { cuit_login: '20314159269', cuit: '20314159269', desde: '01/06/2026', hasta: '30/06/2026' });
+  assert.deepStrictEqual(ini.variables, { cuit_login: '20314159269', cuit: '20314159269', desde: '01/06/2026', hasta: '30/06/2026', desde_iso: '2026-06-01', hasta_iso: '2026-06-30' });
   assert.deepStrictEqual(ini.secretos, { clave_fiscal: 'clave-real' });
   assert.ok(!JSON.stringify(ini.variables).includes('clave-real'));
   assert.strictEqual(ini.ia, false);

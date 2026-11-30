@@ -631,7 +631,8 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
     const evFallo = esMr ? 'mis_retenciones_fallo' : 'mis_comprobantes_fallo';
     const servicioArca = esMr ? 'Mis Retenciones' : 'Mis Comprobantes';
     const variables = esMr
-      ? { cuit_login: cred.cuit_login || corrida.cuit, cuit: corrida.cuit, desde: ddmmaaaa(tramo.desde), hasta: ddmmaaaa(tramo.hasta) }
+      // La pantalla de Mis Retenciones usa dd/mm/aaaa y su API AAAA-MM-DD: van las dos.
+      ? { cuit_login: cred.cuit_login || corrida.cuit, cuit: corrida.cuit, desde: ddmmaaaa(tramo.desde), hasta: ddmmaaaa(tramo.hasta), desde_iso: tramo.desde, hasta_iso: tramo.hasta }
       : { cuit_login: cred.cuit_login || corrida.cuit, cuit: corrida.cuit, tipo_boton: BOTON[tipo], t: SECCION[tipo], rango: `${ddmmaaaa(tramo.desde)} - ${ddmmaaaa(tramo.hasta)}` };
     // Como lo arma el formulario de ARCA: barras codificadas y espacios como '+'.
     if (!esMr) variables.rango_url = encodeURIComponent(variables.rango).replace(/%20/g, '+');
