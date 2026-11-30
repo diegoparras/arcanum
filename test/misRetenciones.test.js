@@ -92,7 +92,7 @@ test('receta: pide los datos a la API (impositivas, seguridad social y aduaneras
 
 function repoFalso({ credencial = { cuit: '20314159269', cuit_login: '20314159269', clave_cifrada: 'cif:clave-real' } } = {}) {
   const r = {
-    corridas: {}, retenciones: [], siguiente: 1,
+    corridas: {}, retenciones: [], siguiente: 1, agentes: {},
     credencial: async () => credencial,
     corrida: async (id) => r.corridas[id] || null,
     crearCorridaExclusiva: async (d) => { const id = r.siguiente++; r.corridas[id] = { id, ...d }; return { corrida: r.corridas[id] }; },
@@ -104,8 +104,9 @@ function repoFalso({ credencial = { cuit: '20314159269', cuit_login: '2031415926
     marcarRechazada: async () => { r.rechazo = true; },
     retencionesRango: async (cuit, desde, hasta) => r.retenciones.filter((x) => x.fecha >= desde && x.fecha <= hasta).map((x) => ({
       fecha: x.fecha, impuesto: x.impuesto, impuesto_desc: x.impuestoDesc, regimen: x.regimen, regimen_desc: x.regimenDesc, tipo: x.tipo,
-      agente_cuit: x.agenteCuit, agente: x.agente, certificado: x.certificado, comprobante: x.comprobante, fecha_comprobante: x.fechaComprobante, importe: x.importe,
+      agente_cuit: x.agenteCuit, agente: x.agente || r.agentes[x.agenteCuit] || null, certificado: x.certificado, comprobante: x.comprobante, fecha_comprobante: x.fechaComprobante, importe: x.importe,
     })),
+    guardarNombreAgente: async (cuit, nombre) => { r.agentes[cuit] = nombre; },
     corridasRetenciones: async () => Object.values(r.corridas).filter((c) => c.tipo === 'retenciones').map((c) => ({ ...c, terminada_at: c.terminada_at || null })),
   };
   return r;
@@ -121,7 +122,7 @@ function fisherboyFalso(estados, archivo = CSV) {
 }
 const vault = { decrypt: (s) => s.replace(/^cif:/, ''), encrypt: (s) => `cif:${s}` };
 const webhooks = () => { const w = { eventos: [] }; w.emitir = async (e, p) => { w.eventos.push([e, p]); }; return w; };
-const servicio = (repo, fb, w = webhooks()) => ({ s: mc.crear({ repo, fisherboy: fb, vault, webhooks: w, esperaMs: 1 }), w });
+const servicio = (repo, fb, w = webhooks(), extra = {}) => ({ s: mc.crear({ repo, fisherboy: fb, vault, webhooks: w, esperaMs: 1, ...extra }), w });
 
 test('corrida de retenciones: su receta, sus variables, la clave solo en secretos, y lo que ve Fulgoria', async () => {
   const repo = repoFalso();
@@ -243,4 +244,33 @@ test('CSV de Mis Retenciones: filtros del panel y sin fórmulas', async () => {
   assert.match(porImp, /4000/);
   assert.doesNotMatch(porImp, /1500/);
   await assert.rejects(s.exportarRetencionesCsv('20314159269', { desde: '2026-06-01', hasta: '2026-06-30', tipo: 'otro' }), (e) => e.httpStatus === 400);
+});
+
+test('agentes sin nombre (la API de ARCA no lo trae): se buscan en el padrón una vez y quedan guardados', async () => {
+  const repo = repoFalso();
+  const fb = fisherboyFalso([{ estado: 'terminado', archivos: [{ n: 0, nombre: 'r.json' }], log: [] }], Buffer.from(JSON.stringify(API)));
+  const pedidos = [];
+  const nombreAgente = async (titular, agente) => { pedidos.push([titular, agente]); return agente === '30314159264' ? 'BANCO DE PRUEBA SA' : null; };
+  const { s } = servicio(repo, fb, webhooks(), { nombreAgente });
+  const c = await s.sincronizar('20314159269', { tipo: 'retenciones', desde: '2026-10-01', hasta: '2026-10-31' });
+  await s.seguir(c.id);
+  const r = await s.retenciones('20314159269', { desde: '2026-10-01', hasta: '2026-10-31' });
+  // Una consulta por agente, no por fila, y con el CUIT titular para elegir con que certificado.
+  assert.deepStrictEqual(pedidos.sort(), [['20314159269', '30314159264'], ['20314159269', '30999999991']]);
+  assert.deepStrictEqual(r.retenciones.map((x) => x.agente), ['BANCO DE PRUEBA SA', 'BANCO DE PRUEBA SA', null]);
+  assert.strictEqual(repo.agentes['30314159264'], 'BANCO DE PRUEBA SA');
+  // La segunda vez: el nombre ya esta guardado y al que el padron no encontro no se lo vuelve a pedir enseguida.
+  await s.retenciones('20314159269', { desde: '2026-10-01', hasta: '2026-10-31' });
+  assert.strictEqual(pedidos.length, 2);
+});
+
+test('si el padrón falla, el listado sale igual (sin nombre) y no se rompe', async () => {
+  const repo = repoFalso();
+  const fb = fisherboyFalso([{ estado: 'terminado', archivos: [{ n: 0, nombre: 'r.json' }], log: [] }], Buffer.from(JSON.stringify(API)));
+  const { s } = servicio(repo, fb, webhooks(), { nombreAgente: async () => { throw new Error('padron caido'); } });
+  const c = await s.sincronizar('20314159269', { tipo: 'retenciones', desde: '2026-10-01', hasta: '2026-10-31' });
+  await s.seguir(c.id);
+  const r = await s.retenciones('20314159269', { desde: '2026-10-01', hasta: '2026-10-31' });
+  assert.strictEqual(r.total, 3);
+  assert.ok(r.retenciones.every((x) => x.agente === null));
 });

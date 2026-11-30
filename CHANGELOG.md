@@ -3,6 +3,15 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.6.1] - 2026-11-30
+
+### Agregado
+- **Mis Retenciones muestra el nombre de cada agente.** La API de ARCA trae solo el CUIT: Arcanum
+  busca el nombre en el padrón (A5), una vez por agente, con el certificado del CUIT titular o, si
+  no tiene, con el de otro CUIT con certificado vigente. Queda guardado aparte de las filas (tabla
+  `mr_agentes`), así que volver a bajar un período no lo borra. Si el padrón no responde, el
+  listado sale igual y se reintenta una hora después.
+
 ## [2.6.0] - 2026-11-30
 
 ### Agregado

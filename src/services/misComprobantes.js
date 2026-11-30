@@ -71,6 +71,7 @@ function ddmmaaaa(s) { const [a, m, d] = s.split('-'); return `${d}/${m}/${a}`; 
 const CLASES = ['facturas', 'nc', 'nd'];
 // Tope del analisis (B-16): con el periodo anterior se leen hasta 4 anios de comprobantes.
 const MAX_DIAS_ANALISIS = 2 * 366;
+const MAX_AGENTES_PADRON = 20; // agentes sin nombre que se buscan en el padron por listado
 const MAX_FILAS_ANALISIS = 100000;
 // Tope de recibidos en una respuesta para la conciliacion (Factorum los cruza en memoria).
 const MAX_RECIBIDOS = 20000;
@@ -284,11 +285,19 @@ function repoSql() {
     },
     async retencionesRango(cuit, desde, hasta, tope) {
       const { rows } = await db.query(
-        `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, impuesto, impuesto_desc, regimen, regimen_desc, tipo, agente_cuit, agente,
-                certificado, comprobante, to_char(fecha_comprobante, 'YYYY-MM-DD') AS fecha_comprobante, importe::float8 AS importe
-           FROM mr_retenciones WHERE cuit = $1 AND fecha >= $2 AND fecha <= $3
-          ORDER BY fecha, agente_cuit, certificado LIMIT $4`, [cuit, desde, hasta, tope + 1]);
+        `SELECT to_char(r.fecha, 'YYYY-MM-DD') AS fecha, r.impuesto, r.impuesto_desc, r.regimen, r.regimen_desc, r.tipo, r.agente_cuit,
+                COALESCE(NULLIF(r.agente, ''), a.nombre) AS agente, r.certificado, r.comprobante,
+                to_char(r.fecha_comprobante, 'YYYY-MM-DD') AS fecha_comprobante, r.importe::float8 AS importe
+           FROM mr_retenciones r LEFT JOIN mr_agentes a ON a.cuit = r.agente_cuit
+          WHERE r.cuit = $1 AND r.fecha >= $2 AND r.fecha <= $3
+          ORDER BY r.fecha, r.agente_cuit, r.certificado LIMIT $4`, [cuit, desde, hasta, tope + 1]);
       return rows;
+    },
+    // El nombre va por CUIT de agente y aparte de las filas: volver a bajar un periodo no lo borra.
+    async guardarNombreAgente(cuit, nombre) {
+      await db.query(
+        `INSERT INTO mr_agentes (cuit, nombre, actualizado_at) VALUES ($1, $2, now())
+         ON CONFLICT (cuit) DO UPDATE SET nombre = EXCLUDED.nombre, actualizado_at = now()`, [cuit, nombre]);
     },
     async corridasRetenciones(cuit) {
       const { rows } = await db.query(
@@ -504,7 +513,7 @@ function loginRechazado(st) {
 }
 
 // --- el servicio --------------------------------------------------------------
-function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () => new Date(), sinAvanceMs = SIN_AVANCE_MS, ia = iaPorEntorno(), iaRetenciones = iaRetencionesPorEntorno() } = {}) {
+function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () => new Date(), sinAvanceMs = SIN_AVANCE_MS, ia = iaPorEntorno(), iaRetenciones = iaRetencionesPorEntorno(), nombreAgente = null } = {}) {
   const lanzados = new Set();
   const cancelados = new Map(); // id de corrida -> quien la cancelo (B-13)
 
@@ -941,11 +950,39 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
       cuitAgente: f.agente_cuit || null, agente: f.agente || null, certificado: f.certificado || null,
       comprobante: f.comprobante || null, fechaComprobante: f.fecha_comprobante || null,
     }));
+    await completarAgentes(c, lista);
     return {
       cuit: c, desde, hasta, total: lista.length, truncado: filas.length > tope,
       cobertura: { ...coberturaRecibidos(corridas, desde, hasta, ahora()), credencial: !!(cred && cred.clave_cifrada) },
       retenciones: lista,
     };
+  }
+
+  // Al que el padron no encontro (o fallo) no se lo vuelve a pedir en cada listado: espera una hora.
+  const agentesSinNombre = new Map();
+  /**
+   * La API de Mis Retenciones trae solo el CUIT del agente: el nombre sale del padron de ARCA, una
+   * vez por agente (queda guardado en mr_agentes). Un padron caido no rompe el listado.
+   */
+  async function completarAgentes(cuit, lista) {
+    if (!nombreAgente) return;
+    const ahoraMs = Date.now();
+    const faltan = [...new Set(lista.filter((x) => !x.agente && x.cuitAgente).map((x) => x.cuitAgente))]
+      .filter((a) => !(agentesSinNombre.get(a) > ahoraMs))
+      .slice(0, MAX_AGENTES_PADRON);
+    if (!faltan.length) return;
+    const hallados = {};
+    await Promise.all(faltan.map(async (a) => {
+      try {
+        const nombre = await nombreAgente(cuit, a);
+        if (!nombre) throw new Error('sin nombre');
+        await repo.guardarNombreAgente(a, nombre);
+        hallados[a] = nombre;
+      } catch {
+        agentesSinNombre.set(a, ahoraMs + 3600 * 1000);
+      }
+    }));
+    for (const x of lista) if (!x.agente && hallados[x.cuitAgente]) x.agente = hallados[x.cuitAgente];
   }
 
   /**
@@ -1000,6 +1037,23 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
   };
 }
 
+/**
+ * Nombre de un agente de retencion segun el padron A5 de ARCA. Consulta con el certificado del CUIT
+ * titular si lo tiene en Arcanum; si no (un cliente que solo cargo la clave fiscal), con el de
+ * cualquier otro CUIT con certificado vigente: el padron responde por cualquier CUIT.
+ */
+async function nombrePorPadron(cuitTitular, cuitAgente) {
+  const { config } = require('../config');
+  const tenants = require('../auth/tenants');
+  const padron = require('./padron');
+  const { analizarPadron } = require('./contribuyente');
+  const usables = (await tenants.list(config.env)).filter((t) => t.tieneCertificado && t.tieneClave && t.certVencido !== true);
+  const repre = usables.find((t) => t.cuit === cuitTitular) || usables[0];
+  if (!repre) return null;
+  const { nombre } = analizarPadron(await padron.consultarPersona('a5', repre.cuit, cuitAgente));
+  return nombre && nombre !== 'N/A' ? String(nombre).slice(0, 160) : null;
+}
+
 let porDefecto = null;
 function servicio() {
   if (!porDefecto) {
@@ -1008,6 +1062,7 @@ function servicio() {
       fisherboy: require('./fisherboy'),
       vault: require('../crypto/vault'),
       webhooks: require('./webhooks'),
+      nombreAgente: nombrePorPadron,
     });
   }
   return porDefecto;

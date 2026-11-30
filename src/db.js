@@ -319,6 +319,15 @@ CREATE TABLE IF NOT EXISTS mr_retenciones (
 );
 CREATE INDEX IF NOT EXISTS mr_retenciones_fecha_idx ON mr_retenciones (cuit, fecha DESC);
 
+-- Nombres de los agentes de retencion (2.6.1): la API de Mis Retenciones trae solo el CUIT y el
+-- nombre sale del padron de ARCA, una vez por agente. Aparte de las filas, para que volver a bajar
+-- un periodo no lo borre.
+CREATE TABLE IF NOT EXISTS mr_agentes (
+  cuit           TEXT PRIMARY KEY,
+  nombre         TEXT NOT NULL,
+  actualizado_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Emisiones en vuelo (0.10): pedido mandado a ARCA cuya respuesta todavia no se conoce.
 CREATE TABLE IF NOT EXISTS emisiones_en_vuelo (
   idempotency_key TEXT NOT NULL,
