@@ -13,6 +13,8 @@
 
 const { celdaCsv } = require('../lib/csv');
 const { RECETA_DEFAULT, DOMINIOS, OK_AUTOMATICO } = require('./misComprobantes.receta');
+const { RECETA_RETENCIONES } = require('./misRetenciones.receta');
+const mrParser = require('./mrParser');
 
 /** true si la URL es de un dominio de la receta (o no es http: about:blank, data:). */
 function enDominiosArca(url) {
@@ -248,6 +250,53 @@ function repoSql() {
       return n;
       });
     },
+    // --- Mis Retenciones (2.5): mismas corridas (tipo 'retenciones'), su receta y su tabla ---
+    async recetaRetenciones() {
+      const { rows } = await db.query("SELECT value FROM settings WHERE key = 'mr_receta'");
+      return rows[0] && rows[0].value ? JSON.parse(rows[0].value) : null;
+    },
+    async guardarRecetaRetenciones(receta, usuario) {
+      await db.query(
+        "INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('mr_receta',$1,$2,now()) ON CONFLICT (key) DO UPDATE SET value=$1, updated_by=$2, updated_at=now()",
+        [JSON.stringify(receta), usuario || null]);
+    },
+    async borrarRecetaRetenciones() {
+      await db.query("DELETE FROM settings WHERE key = 'mr_receta'");
+    },
+    // Un archivo entra entero o no entra; repetir un periodo no duplica (clave por fila).
+    async guardarRetenciones(cuit, corridaId, filas) {
+      return db.tx(async (c) => {
+        let n = 0;
+        for (const f of filas) {
+          await c.query(
+            `INSERT INTO mr_retenciones (cuit, clave, fecha, impuesto, impuesto_desc, regimen, regimen_desc, tipo, agente_cuit,
+               agente, certificado, comprobante, fecha_comprobante, importe, corrida_id, actualizado_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now())
+             ON CONFLICT (cuit, clave) DO UPDATE SET impuesto_desc = EXCLUDED.impuesto_desc, regimen_desc = EXCLUDED.regimen_desc,
+               tipo = EXCLUDED.tipo, agente = EXCLUDED.agente, fecha_comprobante = EXCLUDED.fecha_comprobante,
+               corrida_id = EXCLUDED.corrida_id, actualizado_at = now()`,
+            [cuit, mrParser.claveDe(f), f.fecha, f.impuesto, f.impuestoDesc, f.regimen, f.regimenDesc, f.tipo, f.agenteCuit,
+              f.agente, f.certificado, f.comprobante, f.fechaComprobante, f.importe, corridaId]);
+          n += 1;
+        }
+        return n;
+      });
+    },
+    async retencionesRango(cuit, desde, hasta, tope) {
+      const { rows } = await db.query(
+        `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, impuesto, impuesto_desc, regimen, regimen_desc, tipo, agente_cuit, agente,
+                certificado, comprobante, to_char(fecha_comprobante, 'YYYY-MM-DD') AS fecha_comprobante, importe::float8 AS importe
+           FROM mr_retenciones WHERE cuit = $1 AND fecha >= $2 AND fecha <= $3
+          ORDER BY fecha, agente_cuit, certificado LIMIT $4`, [cuit, desde, hasta, tope + 1]);
+      return rows;
+    },
+    async corridasRetenciones(cuit) {
+      const { rows } = await db.query(
+        `SELECT id, tipo, to_char(desde, 'YYYY-MM-DD') AS desde, to_char(hasta, 'YYYY-MM-DD') AS hasta, estado,
+                iniciada_at, terminada_at, cantidad, error, COALESCE(latido_at, iniciada_at) AS latido_at
+           FROM mc_corridas WHERE cuit = $1 AND tipo = 'retenciones' ORDER BY id DESC LIMIT 2000`, [cuit]);
+      return rows;
+    },
     async receta() {
       const { rows } = await db.query("SELECT value FROM settings WHERE key = 'mc_receta'");
       return rows[0] && rows[0].value ? JSON.parse(rows[0].value) : null;
@@ -437,6 +486,13 @@ function progresoDe(log, pasos, variables = {}) {
 function iaPorEntorno(env = process.env) {
   return env.ARCANUM_MC_IA === '1';
 }
+/** Igual para Mis Retenciones (su propia variable: ARCANUM_MR_IA=1). */
+function iaRetencionesPorEntorno(env = process.env) {
+  return env.ARCANUM_MR_IA === '1';
+}
+// ARCA avisa que no hay nada en el periodo: la consulta salio bien, solo que vacia.
+const SIN_RESULTADOS = /no (se )?(encontr|exist|hay|registra)|sin (resultados|datos|retenciones)/i;
+const TIPOS_SINC = ['emitidos', 'recibidos', 'ambos', 'retenciones'];
 
 function plano(s) {
   return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -448,7 +504,7 @@ function loginRechazado(st) {
 }
 
 // --- el servicio --------------------------------------------------------------
-function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () => new Date(), sinAvanceMs = SIN_AVANCE_MS, ia = iaPorEntorno() } = {}) {
+function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () => new Date(), sinAvanceMs = SIN_AVANCE_MS, ia = iaPorEntorno(), iaRetenciones = iaRetencionesPorEntorno() } = {}) {
   const lanzados = new Set();
   const cancelados = new Map(); // id de corrida -> quien la cancelo (B-13)
 
@@ -456,7 +512,7 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
     return (await repo.receta()) || RECETA_DEFAULT;
   }
 
-  async function guardarReceta(r, usuario) {
+  function validarReceta(r) {
     const http = process.env.ARCANUM_MC_RECETA_HTTP === '1'; // SOLO pruebas locales (maqueta)
     if (!r || typeof r.url !== 'string' || !(http ? /^https?:\/\//.test(r.url) : /^https:\/\//.test(r.url)) || !Array.isArray(r.pasos) || !r.pasos.length) {
       throw err('La receta necesita `url` (https) y una lista `pasos`', 400);
@@ -465,8 +521,24 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
       throw err('Cada paso es un objeto con `do` (tope 60 pasos)', 400);
     }
     if (JSON.stringify(r).length > 64 * 1024) throw err('La receta es demasiado grande', 413);
-    await repo.guardarReceta({ url: r.url, pasos: r.pasos }, usuario);
+    return { url: r.url, pasos: r.pasos };
+  }
+
+  async function guardarReceta(r, usuario) {
+    await repo.guardarReceta(validarReceta(r), usuario);
     return receta();
+  }
+
+  async function recetaRetenciones() {
+    return (repo.recetaRetenciones && await repo.recetaRetenciones()) || RECETA_RETENCIONES;
+  }
+  async function guardarRecetaRetenciones(r, usuario) {
+    await repo.guardarRecetaRetenciones(validarReceta(r), usuario);
+    return recetaRetenciones();
+  }
+  async function restaurarRecetaRetenciones() {
+    await repo.borrarRecetaRetenciones();
+    return RECETA_RETENCIONES;
   }
 
   async function restaurarReceta() {
@@ -503,7 +575,12 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
    */
   async function rangoSugerido(cuit, tipo = 'ambos') {
     const c = cuitDe(cuit);
-    if (!['emitidos', 'recibidos', 'ambos'].includes(tipo)) throw err('tipo: emitidos | recibidos | ambos', 400);
+    if (tipo === 'retenciones') {
+      // Mis Retenciones: el mes en curso y los dos anteriores (lo que se suele conciliar).
+      const h = dia(hoyAr(ahora()));
+      return { desde: iso(new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() - 2, 1))), hasta: iso(h), primera: false, cubierto: null };
+    }
+    if (!['emitidos', 'recibidos', 'ambos'].includes(tipo)) throw err('tipo: emitidos | recibidos | ambos | retenciones', 400);
     const cubierto = await repo.cubierto(c);
     const hasta = hoyAr(ahora());
     const tipos = tipo === 'ambos' ? ['emitido', 'recibido'] : [TIPOS[tipo]];
@@ -521,7 +598,7 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
 
   async function sincronizar(cuit, { tipo = 'ambos', desde, hasta, origen = 'manual', usuario } = {}) {
     const c = cuitDe(cuit);
-    if (!['emitidos', 'recibidos', 'ambos'].includes(tipo)) throw err('tipo: emitidos | recibidos | ambos', 400);
+    if (!TIPOS_SINC.includes(tipo)) throw err('tipo: emitidos | recibidos | ambos | retenciones', 400);
     if (!desde || !hasta) {
       const r = await rangoSugerido(c, tipo);
       desde = desde || r.desde;
@@ -550,16 +627,21 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
   }
 
   async function correrSesion(id, corrida, cred, tipo, tramo, r, secretos, avisado) {
-    const variables = { cuit_login: cred.cuit_login || corrida.cuit, cuit: corrida.cuit, tipo_boton: BOTON[tipo], t: SECCION[tipo], rango: `${ddmmaaaa(tramo.desde)} - ${ddmmaaaa(tramo.hasta)}` };
+    const esMr = tipo === 'retenciones';
+    const evFallo = esMr ? 'mis_retenciones_fallo' : 'mis_comprobantes_fallo';
+    const servicioArca = esMr ? 'Mis Retenciones' : 'Mis Comprobantes';
+    const variables = esMr
+      ? { cuit_login: cred.cuit_login || corrida.cuit, cuit: corrida.cuit, desde: ddmmaaaa(tramo.desde), hasta: ddmmaaaa(tramo.hasta) }
+      : { cuit_login: cred.cuit_login || corrida.cuit, cuit: corrida.cuit, tipo_boton: BOTON[tipo], t: SECCION[tipo], rango: `${ddmmaaaa(tramo.desde)} - ${ddmmaaaa(tramo.hasta)}` };
     // Como lo arma el formulario de ARCA: barras codificadas y espacios como '+'.
-    variables.rango_url = encodeURIComponent(variables.rango).replace(/%20/g, '+');
+    if (!esMr) variables.rango_url = encodeURIComponent(variables.rango).replace(/%20/g, '+');
     const { token } = await fisherboy.iniciar({
       url: r.url,
       receta: r.pasos,
       variables,
       secretos,
       dominios: DOMINIOS,
-      ia,
+      ia: esMr ? iaRetenciones : ia,
     });
     await repo.actualizarCorrida(id, { token_fb: token, estado: 'corriendo', latido_at: ahora() });
     try {
@@ -593,7 +675,7 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
           await Promise.resolve(fisherboy.ok(token)).catch(() => {}); // 409 = ya no lo esperaba
         } else if (pideOk && !okSolo && !avisado.ok) {
           avisado.ok = true;
-          await webhooks.emitir('mis_comprobantes_fallo', { cuit: corrida.cuit, corrida: id, necesitaHumano: true, motivo: `Fisherboy pide un OK para tocar "${pedido.texto}"` }).catch(() => {});
+          await webhooks.emitir(evFallo, { cuit: corrida.cuit, corrida: id, necesitaHumano: true, motivo: `Fisherboy pide un OK para tocar "${pedido.texto}"` }).catch(() => {});
         }
         if (!pideOk) okDado = false;
         // Con una persona al mando (o un OK pendiente) no hay corte: la espera es de ella, no del robot.
@@ -605,10 +687,14 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
         }
         if (st.estado === 'esperando_humano' && !avisado.hecho) {
           avisado.hecho = true;
-          await webhooks.emitir('mis_comprobantes_fallo', { cuit: corrida.cuit, corrida: id, necesitaHumano: true, motivo: st.motivo_humano || 'ARCA pide a una persona' }).catch(() => {});
+          await webhooks.emitir(evFallo, { cuit: corrida.cuit, corrida: id, necesitaHumano: true, motivo: st.motivo_humano || 'ARCA pide a una persona' }).catch(() => {});
         }
         if (Date.now() > fin) throw err('La sesión de Fisherboy no terminó en 25 minutos', 504);
         await new Promise((res) => setTimeout(res, esperaMs));
+      }
+      // Mis Retenciones sin nada en el periodo: ARCA lo dice en la pagina y no hay que exportar.
+      if (esMr && st.estado !== 'terminado' && !loginRechazado(st) && SIN_RESULTADOS.test(String(st.alerta || ''))) {
+        return { n: 0, log: st.log || [] };
       }
       if (st.estado !== 'terminado') {
         const motivo = st.error || 'la sesión se cerró antes de terminar';
@@ -622,14 +708,17 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
       }
       const archivos = st.archivos || [];
       if (!archivos.length) {
-        const e = err('La receta terminó sin descargar nada de Mis Comprobantes', 502);
+        if (esMr && SIN_RESULTADOS.test(String(st.alerta || ''))) return { n: 0, log: st.log || [] };
+        const e = err(`La receta terminó sin descargar nada de ${servicioArca}`, 502);
         e.logFb = (st.log || []).slice(-40);
         throw e;
       }
       let n = 0;
       for (const a of archivos) {
-        const filas = desdeArchivo(await fisherboy.archivo(token, a.n), a.nombre, tipo);
-        n += await repo.guardarComprobantes(corrida.cuit, tipo, id, filas);
+        const datos = await fisherboy.archivo(token, a.n);
+        n += esMr
+          ? await repo.guardarRetenciones(corrida.cuit, id, mrParser.desdeArchivo(datos, a.nombre))
+          : await repo.guardarComprobantes(corrida.cuit, tipo, id, desdeArchivo(datos, a.nombre, tipo));
       }
       return { n, log: st.log || [] };
     } catch (e) {
@@ -663,9 +752,10 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
     try {
       const cred = await repo.credencial(fila.cuit);
       if (!cred || !cred.clave_cifrada) throw err('La clave fiscal se borró durante la corrida', 400);
-      const r = await receta();
+      const esMr = fila.tipo === 'retenciones';
+      const r = esMr ? await recetaRetenciones() : await receta();
       const secretos = { clave_fiscal: vault.decrypt(cred.clave_cifrada) };
-      const tipos = fila.tipo === 'ambos' ? ['emitido', 'recibido'] : [TIPOS[fila.tipo]];
+      const tipos = esMr ? ['retenciones'] : fila.tipo === 'ambos' ? ['emitido', 'recibido'] : [TIPOS[fila.tipo]];
       const desde = typeof fila.desde === 'string' ? fila.desde : iso(new Date(fila.desde));
       const hasta = typeof fila.hasta === 'string' ? fila.hasta : iso(new Date(fila.hasta));
       for (const tipo of tipos) {
@@ -677,16 +767,16 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
         }
       }
       await repo.actualizarCorrida(id, { estado: 'terminado', cantidad: total, terminada_at: ahora(), log, error: null });
-      await webhooks.emitir('mis_comprobantes_sincronizado', { cuit: fila.cuit, corrida: id, tipo: fila.tipo, desde, hasta, cantidad: total }).catch(() => {});
+      await webhooks.emitir(esMr ? 'mis_retenciones_sincronizado' : 'mis_comprobantes_sincronizado', { cuit: fila.cuit, corrida: id, tipo: fila.tipo, desde, hasta, cantidad: total }).catch(() => {});
     } catch (e) {
       if (e.logFb) log = log.concat(e.logFb);
       let msg = String(e.message || e);
-      if (total > 0) msg += ` Se guardaron ${total} comprobantes de los tramos que terminaron antes del error; el resto no se bajo.`;
+      if (total > 0) msg += ` Se guardaron ${total} ${fila.tipo === 'retenciones' ? 'retenciones' : 'comprobantes'} de los tramos que terminaron antes del error; el resto no se bajo.`;
       await repo.actualizarCorrida(id, { estado: 'error', cantidad: total, terminada_at: ahora(), log, error: msg.slice(0, 600) });
       if (e.captura && typeof repo.guardarCaptura === 'function') {
         await repo.guardarCaptura(id, e.captura).catch((x) => console.error('[arcanum] mis comprobantes: no se guardó la pantalla de la corrida', id, x.message));
       }
-      await webhooks.emitir('mis_comprobantes_fallo', { cuit: fila.cuit, corrida: id, error: String(e.message || e).slice(0, 300) }).catch(() => {});
+      await webhooks.emitir(fila.tipo === 'retenciones' ? 'mis_retenciones_fallo' : 'mis_comprobantes_fallo', { cuit: fila.cuit, corrida: id, error: String(e.message || e).slice(0, 300) }).catch(() => {});
     }
   }
 
@@ -825,6 +915,38 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
     };
   }
 
+  /**
+   * Retenciones y percepciones de [desde, hasta] (por fecha de retencion) y que parte del periodo
+   * esta bajada (para la conciliacion fiscal de Fulgoria). Mismos topes que recibidos().
+   */
+  async function retenciones(cuit, o = {}) {
+    const c = cuitDe(cuit);
+    if (!o.desde || !o.hasta) throw err('Faltan "desde" y "hasta" (AAAA-MM-DD)', 400);
+    const desde = iso(dia(o.desde));
+    const hasta = iso(dia(o.hasta));
+    if (desde > hasta) throw err('"desde" es posterior a "hasta"', 400);
+    if ((dia(hasta) - dia(desde)) / 86400000 > MAX_DIAS_ANALISIS) throw err('El período no puede pasar de 2 años', 400);
+    const pedido = Number(o.limite);
+    const tope = Number.isInteger(pedido) && pedido > 0 ? Math.min(pedido, MAX_RECIBIDOS) : MAX_RECIBIDOS;
+    const [filas, corridas, cred] = await Promise.all([repo.retencionesRango(c, desde, hasta, tope), repo.corridasRetenciones(c), repo.credencial(c)]);
+    const lista = filas.slice(0, tope).map((f) => ({
+      fecha: f.fecha,
+      impuesto: f.impuesto_desc ? `${f.impuesto != null ? `${f.impuesto} - ` : ''}${f.impuesto_desc}` : f.impuesto != null ? String(f.impuesto) : null,
+      codigoImpuesto: f.impuesto,
+      regimen: f.regimen_desc ? `${f.regimen != null ? `${f.regimen} - ` : ''}${f.regimen_desc}` : f.regimen != null ? String(f.regimen) : null,
+      codigoRegimen: f.regimen,
+      tipo: f.tipo === 'percepcion' ? 'Percepción' : f.tipo === 'retencion' ? 'Retención' : null,
+      importe: Number(f.importe),
+      cuitAgente: f.agente_cuit || null, agente: f.agente || null, certificado: f.certificado || null,
+      comprobante: f.comprobante || null, fechaComprobante: f.fecha_comprobante || null,
+    }));
+    return {
+      cuit: c, desde, hasta, total: lista.length, truncado: filas.length > tope,
+      cobertura: { ...coberturaRecibidos(corridas, desde, hasta, ahora()), credencial: !!(cred && cred.clave_cifrada) },
+      retenciones: lista,
+    };
+  }
+
   async function exportarCsv(cuit, filtros) {
     const filas = await repo.listar(cuitDe(cuit), { ...filtros, ...filtrosExtra(filtros), limite: 5000 });
     const cols = ['tipo', 'fecha', 'cbte_tipo', 'punto_venta', 'numero_desde', 'numero_hasta', 'cae', 'doc_tipo', 'doc_nro', 'contraparte', 'moneda', 'tipo_cambio', 'neto_gravado', 'no_gravado', 'exento', 'iva', 'total'];
@@ -834,6 +956,7 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
 
   return {
     receta, guardarReceta, restaurarReceta,
+    recetaRetenciones, guardarRecetaRetenciones, restaurarRecetaRetenciones, retenciones,
     estadoCredencial, guardarCredencial,
     borrarCredencial: async (cuit) => repo.borrarCredencial(cuitDe(cuit)),
     sincronizar, seguir, lanzar, cancelar, responderOk, rangoSugerido, captura,
@@ -869,4 +992,4 @@ function servicio() {
   return porDefecto;
 }
 
-module.exports = { crear, servicio, repoSql, tramos, cuitDe, progresoDe, coberturaRecibidos, cobertura: coberturaRecibidos, unirRangos, MAX_RECIBIDOS, iaPorEntorno, condicionesListado, filtrosExtra, ESTADOS_VIVOS, RECETA_DEFAULT };
+module.exports = { crear, servicio, repoSql, tramos, cuitDe, progresoDe, coberturaRecibidos, cobertura: coberturaRecibidos, unirRangos, MAX_RECIBIDOS, iaPorEntorno, iaRetencionesPorEntorno, condicionesListado, filtrosExtra, ESTADOS_VIVOS, RECETA_DEFAULT, RECETA_RETENCIONES };

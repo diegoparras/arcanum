@@ -16,6 +16,8 @@ const EVENTOS = [
   'clave_anomala', // uso raro de una clave (barrido de CUITs, muchos rechazos)
   'mis_comprobantes_sincronizado', // termino una bajada de Mis Comprobantes
   'mis_comprobantes_fallo', // fallo una bajada, o necesita a una persona (captcha)
+  'mis_retenciones_sincronizado', // termino una bajada de Mis Retenciones
+  'mis_retenciones_fallo', // fallo una bajada de Mis Retenciones, o necesita a una persona
   'tope_monotributo', // un monotributista paso el 80% o el 100% de su categoria, o toca recategorizar
   'comprobante_encolado', // ARCA no respondia: el comprobante quedo en la cola de contingencia
   'cola_requiere_humano', // un comprobante de la cola necesita una decision (fecha vencida, error)

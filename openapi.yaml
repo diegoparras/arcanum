@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Arcanum — Gateway REST para ARCA (ex-AFIP)
-  version: 2.4.2
+  version: 2.5.0
   description: >
     API REST self-hosted que envuelve los Web Services SOAP de ARCA. Firma WSAA
     100% local, token cacheado, multi-cliente y multi-entorno. Pensada para n8n.
@@ -17,6 +17,7 @@ security:
 tags:
   - name: MCP
   - name: Mis Comprobantes
+  - name: Mis Retenciones
   - name: Facturas recibidas
   - name: Monotributo
   - name: Contingencia
@@ -696,6 +697,46 @@ paths:
             cae, docTipo, cuitEmisor, emisor, moneda, tipoCambio, netoGravado, noGravado, exento, iva, total, emisorApocrifo }] }
         '400': { description: CUIT o fechas inválidas, o período de más de 2 años }
         '403': { description: CUIT fuera del alcance }
+  /api/mis-retenciones/receta:
+    get: { tags: [Mis Retenciones], summary: Receta que corre Fisherboy para bajar Mis Retenciones (admin+), responses: { '200': { description: "receta: { url, pasos }" } } }
+    put: { tags: [Mis Retenciones], summary: Reemplaza la receta de Mis Retenciones (superadmin), requestBody: { content: { application/json: { schema: { type: object, required: [url, pasos], properties: { url: { type: string }, pasos: { type: array, items: { type: object } } } } } } }, responses: { '200': { description: ok }, '400': { description: receta inválida } } }
+    delete: { tags: [Mis Retenciones], summary: Vuelve a la receta de fábrica (superadmin), responses: { '200': { description: ok } } }
+  /api/mis-retenciones/{cuit}:
+    get:
+      tags: [Mis Retenciones]
+      summary: Retenciones y percepciones de un rango y qué período está bajado (conciliación fiscal de Fulgoria)
+      description: >-
+        Las retenciones y percepciones que los agentes informaron a ARCA para el CUIT, con fecha de retención entre `desde` y `hasta`
+        (a lo sumo 2 años), hasta 20.000. `cobertura` es como en los recibidos: qué parte del período está bajada según las corridas de
+        Mis Retenciones que terminaron bien. Alcanza con el rol lectura, dentro de los CUITs de la clave. `impuesto` y `regimen` llevan
+        el código y la descripción de ARCA ("767 - SICORE - IVA"); `importe` es un número.
+      parameters:
+        - { name: cuit, in: path, required: true, schema: { type: string } }
+        - { name: desde, in: query, required: true, schema: { type: string, format: date } }
+        - { name: hasta, in: query, required: true, schema: { type: string, format: date } }
+        - { name: limite, in: query, schema: { type: integer, maximum: 20000 } }
+      responses:
+        '200':
+          description: >-
+            { ok, cuit, desde, hasta, total, truncado, cobertura: { sincronizado, cubre, rangos, faltan, ultimaSincronizacion, ultimaCorrida, enCurso, credencial },
+            retenciones: [{ fecha, impuesto, codigoImpuesto, regimen, codigoRegimen, tipo, importe, cuitAgente, agente, certificado, comprobante, fechaComprobante }] }
+        '400': { description: CUIT o fechas inválidas, o período de más de 2 años }
+        '403': { description: CUIT fuera del alcance }
+  /api/mis-retenciones/{cuit}/sincronizar:
+    post:
+      tags: [Mis Retenciones]
+      summary: Baja Mis Retenciones de ARCA para el rango (admin+ u operador con ese CUIT)
+      description: >-
+        Usa la clave fiscal cargada en Mis Comprobantes y corre como una corrida más (tipo `retenciones`): se mira en vivo y se
+        cancela por /api/mis-comprobantes/corridas/{id}. Sin rango, el mes en curso y los dos anteriores. Avisa por webhook
+        `mis_retenciones_sincronizado` o `mis_retenciones_fallo`.
+      parameters:
+        - { name: cuit, in: path, required: true, schema: { type: string } }
+      requestBody: { content: { application/json: { schema: { type: object, properties: { desde: { type: string, format: date }, hasta: { type: string, format: date } } } } } }
+      responses:
+        '202': { description: "{ ok, corrida }" }
+        '400': { description: sin clave fiscal o rango inválido }
+        '409': { description: ya hay una corrida en curso para el CUIT, o ARCA rechazó la clave }
   /api/mis-comprobantes/{cuit}/emitidos:
     get:
       tags: [Mis Comprobantes]

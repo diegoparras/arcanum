@@ -24,6 +24,13 @@
 //   POST     /api/mis-comprobantes/:cuit/constatar/detener  la corta: lo constatado queda, el resto sigue pendiente
 //   POST     /api/constatacion                          { cuit, items | csv } constatacion masiva
 //
+// Mis Retenciones (2.5): misma clave fiscal y mismas corridas (tipo 'retenciones'; la vista en
+// vivo, cancelar y la captura van por /api/mis-comprobantes/corridas/:id).
+//   GET      /api/mis-retenciones/receta                admin+
+//   PUT/DEL  /api/mis-retenciones/receta                superadmin (DELETE = restaurar)
+//   GET      /api/mis-retenciones/:cuit?desde=&hasta=   retenciones bajadas y cobertura (conciliacion fiscal de Fulgoria)
+//   POST     /api/mis-retenciones/:cuit/sincronizar     { desde, hasta } admin+ u operador con ese CUIT -> 202
+//
 // Los bodies no se registran en la auditoria (logRequest guarda solo la ruta y el estado), asi
 // que ni la clave fiscal del PUT credencial ni lo que se tipea en la vista en vivo quedan en logs.
 
@@ -114,6 +121,44 @@ function crearRutas({ mc, fisherboy, constatacion } = {}) {
       req._op = 'constatacion';
       const items = typeof b.csv === 'string' ? cons().parsearListaCsv(b.csv, cuit) : b.items;
       return json(res, 200, { ok: true, constatacion: await cons().constatarLista(cuit, items) });
+    }
+
+    if (seg[1] === 'mis-retenciones') {
+      req._op = 'mis-retenciones';
+      if (seg[2] === 'receta' && !seg[3]) {
+        if (req.method === 'GET') {
+          requireRole(principal, 'superadmin', 'admin');
+          return json(res, 200, { ok: true, receta: await servicio().recetaRetenciones() });
+        }
+        requireRole(principal, 'superadmin');
+        if (req.method === 'PUT') {
+          const b = await readJsonBody(req);
+          return json(res, 200, { ok: true, receta: await servicio().guardarRecetaRetenciones(b, principal.username) });
+        }
+        if (req.method === 'DELETE') return json(res, 200, { ok: true, receta: await servicio().restaurarRecetaRetenciones() });
+        return false;
+      }
+      const cuitMr = String(seg[2] || '').replace(/\D/g, '');
+      if (cuitMr.length !== 11) return false;
+      req._cuit = cuitMr;
+      assertCuitAllowed(principal, cuitMr);
+      // Es un GET: alcanza con el rol lectura, siempre dentro de los CUITs de la clave.
+      if (req.method === 'GET' && !seg[3]) {
+        const q = url.searchParams;
+        const r = await servicio().retenciones(cuitMr, { desde: q.get('desde'), hasta: q.get('hasta'), limite: q.get('limite') || undefined });
+        const body = JSON.stringify({ ok: true, ...r });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+        res.end(body);
+        return true;
+      }
+      if (req.method === 'POST' && seg[3] === 'sincronizar' && !seg[4]) {
+        puedeOperar(principal, cuitMr);
+        const b = await readJsonBody(req);
+        const corrida = await servicio().sincronizar(cuitMr, { tipo: 'retenciones', desde: b.desde, hasta: b.hasta, origen: b.origen === 'fulgoria' ? 'fulgoria' : 'manual', usuario: principal.username });
+        servicio().lanzar(corrida.id);
+        return json(res, 202, { ok: true, corrida });
+      }
+      return false;
     }
 
     if (seg[1] !== 'mis-comprobantes') return false;

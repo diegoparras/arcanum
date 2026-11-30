@@ -709,7 +709,7 @@ async function vMis(){
    <div class="f2" style="margin-top:14px">
     <div class="card"><h3 style="text-transform:none">Credencial de ARCA</h3><div id="mc_cred" class="hint">Cargando…</div></div>
     <div class="card"><h3 style="text-transform:none">Sincronizar</h3>
-      <div class="f3"><div><label>Qué</label><select id="mc_tipo" onchange="mcRango()"><option value="ambos">Emitidos y recibidos</option><option value="emitidos">Emitidos</option><option value="recibidos">Recibidos</option></select></div>
+      <div class="f3"><div><label>Qué</label><select id="mc_tipo" onchange="mcRango()"><option value="ambos">Emitidos y recibidos</option><option value="emitidos">Emitidos</option><option value="recibidos">Recibidos</option><option value="retenciones">Mis Retenciones (retenciones y percepciones)</option></select></div>
       <div><label>Desde</label><input id="mc_desde" type="date" value="${isoHoy(d1)}"></div>
       <div><label>Hasta</label><input id="mc_hasta" type="date" value="${isoHoy()}"></div></div>
       <p class="hint" id="mc_rango" style="margin:10px 0 0"></p>
@@ -1319,7 +1319,9 @@ async function ajustesMc(){
   $('#appmenu').classList.remove('open');
   let fb={url:'',tokenCargado:false},rec={},cats={};
   try{fb=(await api('/api/fisherboy/config')).fisherboy;}catch{}
+  let recMr={};
   try{rec=(await api('/api/mis-comprobantes/receta')).receta;}catch{}
+  try{recMr=(await api('/api/mis-retenciones/receta')).receta;}catch{}
   try{cats=(await api('/api/monotributo/categorias')).categorias;}catch{}
   modal(`<button class="modal-x" onclick="closeModal()" aria-label="Cerrar">&times;</button><h3 style="text-transform:none">Fisherboy y Mis Comprobantes</h3>
    <label>URL de Fisherboy</label><input id="aj_fburl" class="mono" value="${esc(fb.url||'')}" placeholder="http://fisherboy:8000"${fb.urlDelEntorno?' disabled':''}>
@@ -1330,6 +1332,9 @@ async function ajustesMc(){
    <h3 style="text-transform:none;margin-top:22px">Receta</h3><p class="hint">Lo que corre el navegador. Cambiala cuando ARCA cambie la página.</p>
    <textarea id="aj_receta" style="min-height:220px">${esc(JSON.stringify(rec,null,2))}</textarea>
    <div class="row" style="margin-top:8px"><button class="primary" onclick="ajGuardarReceta()">Guardar receta</button><button onclick="ajRestaurarReceta()">Restaurar la de fábrica</button></div>
+   <h3 style="text-transform:none;margin-top:22px">Receta de Mis Retenciones</h3><p class="hint">La usa la conciliación fiscal de Fulgoria. Entra con la misma clave fiscal que Mis Comprobantes. Los pasos dentro de Mis Retenciones todavía no se probaron contra ARCA: mirá la primera corrida en vivo y ajustá acá el que falle.</p>
+   <textarea id="aj_receta_mr" style="min-height:220px">${esc(JSON.stringify(recMr,null,2))}</textarea>
+   <div class="row" style="margin-top:8px"><button class="primary" onclick="ajGuardarRecetaMr()">Guardar receta</button><button onclick="ajRestaurarRecetaMr()">Restaurar la de fábrica</button></div>
    <h3 style="text-transform:none;margin-top:22px">Topes de Monotributo</h3><p class="hint">Se actualizan dos veces por año. Vigencia cargada: ${esc(cats.vigencia||'?')}.</p>
    <textarea id="aj_cats" style="min-height:160px">${esc(JSON.stringify(cats,null,2))}</textarea>
    <div class="row" style="margin-top:8px"><button class="primary" onclick="ajGuardarCats()">Guardar topes</button></div>`);
@@ -1340,6 +1345,8 @@ async function ajGuardarFb(){const u=$('#aj_fburl');const b=u.disabled?{}:{url:u
 async function refrescarFunciones(){try{const me=await api('/api/auth/me');FUNC=me.funciones||{};renderNav((location.hash||'#panel').slice(1));}catch{}}
 async function ajGuardarReceta(){try{const r=JSON.parse($('#aj_receta').value);await api('/api/mis-comprobantes/receta',{method:'PUT',body:JSON.stringify(r)});toast('Receta guardada');}catch(e){toast(e.message||'JSON inválido',true);}}
 async function ajRestaurarReceta(){if(!await confirmar({titulo:'Restaurar la receta de fábrica',texto:'Se reemplaza la receta actual por la que trae Arcanum. Los cambios que le hayas hecho se pierden.',si:'Restaurar',tono:'aviso'}))return;try{const {receta}=await api('/api/mis-comprobantes/receta',{method:'DELETE'});$('#aj_receta').value=JSON.stringify(receta,null,2);toast('Receta restaurada');}catch(e){toast(e.message,true);}}
+async function ajGuardarRecetaMr(){try{const r=JSON.parse($('#aj_receta_mr').value);await api('/api/mis-retenciones/receta',{method:'PUT',body:JSON.stringify(r)});toast('Receta de Mis Retenciones guardada');}catch(e){toast(e.message||'JSON inválido',true);}}
+async function ajRestaurarRecetaMr(){if(!await confirmar({titulo:'Restaurar la receta de Mis Retenciones',texto:'Se reemplaza la receta actual por la que trae Arcanum. Los cambios que le hayas hecho se pierden.',si:'Restaurar',tono:'aviso'}))return;try{const {receta}=await api('/api/mis-retenciones/receta',{method:'DELETE'});$('#aj_receta_mr').value=JSON.stringify(receta,null,2);toast('Receta restaurada');}catch(e){toast(e.message,true);}}
 async function ajGuardarCats(){try{const c=JSON.parse($('#aj_cats').value);await api('/api/monotributo/categorias',{method:'PUT',body:JSON.stringify(c)});toast('Topes guardados');}catch(e){toast(e.message||'JSON inválido',true);}}
 
 /* ---------- FACTURAS RECIBIDAS (via Factorum) ---------- */

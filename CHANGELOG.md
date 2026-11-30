@@ -3,6 +3,31 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.5.0] - 2026-11-30
+
+### Agregado
+- **Mis Retenciones.** Arcanum baja de ARCA las retenciones y percepciones que los agentes
+  informaron para un CUIT, con la misma clave fiscal de Mis Comprobantes y como una corrida más
+  (tipo `retenciones`): se mira en vivo, se cancela y guarda la pantalla si falla, igual que las de
+  Mis Comprobantes. Es lo que usa la conciliación fiscal de Fulgoria.
+  - `GET /api/mis-retenciones/{cuit}?desde=&hasta=`: lo bajado del período y qué parte está cubierta.
+  - `POST /api/mis-retenciones/{cuit}/sincronizar`: baja el período (sin rango, el mes en curso y
+    los dos anteriores).
+  - Receta propia, editable y restaurable desde Fisherboy y Mis Comprobantes (superadmin).
+  - En el panel, "Mis Retenciones" en la lista de qué sincronizar.
+  - Webhooks `mis_retenciones_sincronizado` y `mis_retenciones_fallo`.
+  - El archivo de ARCA se lee por los encabezados (CSV en Latin-1 o UTF-8, también dentro de un ZIP,
+    o JSON) y se guarda sin duplicados.
+  - Un período sin retenciones termina bien solo si ARCA lo dice en la página. Si no se pudo
+    exportar, la corrida falla: nunca se da por vacío un período que no se leyó.
+
+### A verificar
+- Los pasos de la receta dentro de Mis Retenciones (el formulario de fechas, Consultar y Exportar)
+  no se probaron todavía contra ARCA. El login y la apertura del servicio son los de Mis
+  Comprobantes. Conviene mirar en vivo la primera corrida y ajustar el paso que falle desde el
+  panel. La IA de Fisherboy para estos pasos se habilita con `ARCANUM_MR_IA=1` (apagada por
+  defecto, igual que en Mis Comprobantes).
+
 ## [2.4.2] - 2026-11-27
 
 ### Agregado
