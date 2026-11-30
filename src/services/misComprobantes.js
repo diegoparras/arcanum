@@ -947,6 +947,26 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
     };
   }
 
+  /**
+   * CSV de Mis Retenciones del período, con los mismos filtros que el listado del panel: tipo
+   * (retencion | percepcion), impuesto (el texto que muestra el panel) y q (agente, CUIT o
+   * certificado). Sin formulas (B-03).
+   */
+  async function exportarRetencionesCsv(cuit, o = {}) {
+    if (o.tipo && !['retencion', 'percepcion'].includes(o.tipo)) throw err('tipo: retencion | percepcion', 400);
+    const r = await retenciones(cuit, { desde: o.desde, hasta: o.hasta });
+    const q = String(o.q || '').toLowerCase().slice(0, 80);
+    const qd = q.replace(/\D/g, '');
+    const imp = (x) => x.impuesto || (x.codigoImpuesto != null ? String(x.codigoImpuesto) : 'Sin impuesto');
+    const filas = r.retenciones.filter((x) => (!o.tipo || (o.tipo === 'retencion' ? /^Ret/ : /^Perc/).test(x.tipo || ''))
+      && (!o.impuesto || imp(x) === String(o.impuesto))
+      && (!q || String(x.agente || '').toLowerCase().includes(q) || (qd.length >= 3 && String(x.cuitAgente || '').includes(qd)) || String(x.certificado || '').toLowerCase().includes(q)));
+    const cols = [['fecha', 'fecha'], ['codigo_impuesto', 'codigoImpuesto'], ['impuesto', 'impuesto'], ['codigo_regimen', 'codigoRegimen'], ['regimen', 'regimen'], ['tipo', 'tipo'],
+      ['cuit_agente', 'cuitAgente'], ['agente', 'agente'], ['certificado', 'certificado'], ['comprobante', 'comprobante'], ['fecha_comprobante', 'fechaComprobante'], ['importe', 'importe']];
+    const esc = (v) => celdaCsv(v, ';');
+    return [cols.map((c) => c[0]).join(';'), ...filas.map((f) => cols.map((c) => esc(f[c[1]])).join(';'))].join('\n') + '\n';
+  }
+
   async function exportarCsv(cuit, filtros) {
     const filas = await repo.listar(cuitDe(cuit), { ...filtros, ...filtrosExtra(filtros), limite: 5000 });
     const cols = ['tipo', 'fecha', 'cbte_tipo', 'punto_venta', 'numero_desde', 'numero_hasta', 'cae', 'doc_tipo', 'doc_nro', 'contraparte', 'moneda', 'tipo_cambio', 'neto_gravado', 'no_gravado', 'exento', 'iva', 'total'];
@@ -956,7 +976,7 @@ function crear({ repo, fisherboy, vault, webhooks, esperaMs = 2000, ahora = () =
 
   return {
     receta, guardarReceta, restaurarReceta,
-    recetaRetenciones, guardarRecetaRetenciones, restaurarRecetaRetenciones, retenciones,
+    recetaRetenciones, guardarRecetaRetenciones, restaurarRecetaRetenciones, retenciones, exportarRetencionesCsv,
     estadoCredencial, guardarCredencial,
     borrarCredencial: async (cuit) => repo.borrarCredencial(cuitDe(cuit)),
     sincronizar, seguir, lanzar, cancelar, responderOk, rangoSugerido, captura,

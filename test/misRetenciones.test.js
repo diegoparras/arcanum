@@ -172,3 +172,23 @@ test('rutas: leer con cualquier rol dentro de sus CUITs; sincronizar admin u ope
     assert.strictEqual((await pedir(base, 'PUT', '/api/mis-retenciones/receta', RECETA_RETENCIONES)).status, 403);
   });
 });
+
+test('CSV de Mis Retenciones: filtros del panel y sin fórmulas', async () => {
+  const repo = repoFalso();
+  const fb = fisherboyFalso([{ estado: 'terminado', archivos: [{ n: 0, nombre: 'r.csv' }], log: [] }]);
+  const { s } = servicio(repo, fb);
+  const c = await s.sincronizar('20314159269', { tipo: 'retenciones', desde: '2026-06-01', hasta: '2026-06-30' });
+  await s.seguir(c.id);
+  repo.retenciones[1].agente = '=HYPERLINK("x")';
+  const todo = await s.exportarRetencionesCsv('20314159269', { desde: '2026-06-01', hasta: '2026-06-30' });
+  const lineas = todo.trim().split('\n');
+  assert.strictEqual(lineas[0], 'fecha;codigo_impuesto;impuesto;codigo_regimen;regimen;tipo;cuit_agente;agente;certificado;comprobante;fecha_comprobante;importe');
+  assert.strictEqual(lineas.length, 3);
+  assert.ok(!/;=HYPERLINK/.test(todo), 'una celda que empieza con = no sale como fórmula');
+  const perc = await s.exportarRetencionesCsv('20314159269', { desde: '2026-06-01', hasta: '2026-06-30', tipo: 'percepcion' });
+  assert.strictEqual(perc.trim().split('\n').length, 2);
+  const porImp = await s.exportarRetencionesCsv('20314159269', { desde: '2026-06-01', hasta: '2026-06-30', impuesto: '217 - SICORE - GANANCIAS' });
+  assert.match(porImp, /4000/);
+  assert.doesNotMatch(porImp, /1500/);
+  await assert.rejects(s.exportarRetencionesCsv('20314159269', { desde: '2026-06-01', hasta: '2026-06-30', tipo: 'otro' }), (e) => e.httpStatus === 400);
+});

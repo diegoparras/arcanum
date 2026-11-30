@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Arcanum — Gateway REST para ARCA (ex-AFIP)
-  version: 2.5.0
+  version: 2.6.0
   description: >
     API REST self-hosted que envuelve los Web Services SOAP de ARCA. Firma WSAA
     100% local, token cacheado, multi-cliente y multi-entorno. Pensada para n8n.
@@ -722,6 +722,19 @@ paths:
             retenciones: [{ fecha, impuesto, codigoImpuesto, regimen, codigoRegimen, tipo, importe, cuitAgente, agente, certificado, comprobante, fechaComprobante }] }
         '400': { description: CUIT o fechas inválidas, o período de más de 2 años }
         '403': { description: CUIT fuera del alcance }
+  /api/mis-retenciones/{cuit}/export.csv:
+    get:
+      tags: [Mis Retenciones]
+      summary: CSV de lo bajado del período, con los filtros del panel (rol lectura, dentro de los CUITs de la clave)
+      parameters:
+        - { name: cuit, in: path, required: true, schema: { type: string } }
+        - { name: desde, in: query, required: true, schema: { type: string, format: date } }
+        - { name: hasta, in: query, required: true, schema: { type: string, format: date } }
+        - { name: tipo, in: query, schema: { type: string, enum: [retencion, percepcion] } }
+        - { name: impuesto, in: query, description: 'El texto del impuesto, como lo devuelve el listado ("767 - SICORE - IVA")', schema: { type: string } }
+        - { name: q, in: query, description: Agente, CUIT o certificado, schema: { type: string } }
+      responses:
+        '200': { description: "text/csv (separador ';'): fecha, codigo_impuesto, impuesto, codigo_regimen, regimen, tipo, cuit_agente, agente, certificado, comprobante, fecha_comprobante, importe" }
   /api/mis-retenciones/{cuit}/sincronizar:
     post:
       tags: [Mis Retenciones]

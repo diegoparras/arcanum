@@ -3,6 +3,27 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.6.0] - 2026-11-30
+
+### Agregado
+- **Mis Retenciones en el panel**, con sección propia en la barra lateral (ARCA → Mis Retenciones):
+  - período rápido (este mes, mes anterior, últimos 3 meses, este año, año anterior) o fechas a mano;
+  - qué parte del período está bajada de ARCA, con "Bajar de ARCA" si falta algo y "Ver en vivo"
+    si se está bajando;
+  - totales del período, de retenciones y de percepciones, y cantidad de agentes;
+  - resumen por impuesto (con su porcentaje) y por agente;
+  - el detalle ordenable por cualquier columna, con el paginador de la suite.
+  Un clic en un total, un impuesto o un agente filtra todo, y los filtros se ven como etiquetas
+  que se quitan de a una.
+- `GET /api/mis-retenciones/{cuit}/export.csv`: el CSV del período con los mismos filtros (tipo,
+  impuesto y agente, CUIT o certificado), sin fórmulas.
+- En Sincronizaciones, las corridas de Mis Retenciones que terminaron bien tienen "Ver retenciones".
+
+### Cambiado
+- En Sincronizaciones, "Qué" se ve en castellano (Emitidos y recibidos, Mis Retenciones).
+- Con "Mis Retenciones" elegido en Sincronizar, la ayuda del rango habla de Mis Retenciones (antes
+  quedaba el texto de emitidos y recibidos).
+
 ## [2.5.0] - 2026-11-30
 
 ### Agregado

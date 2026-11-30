@@ -29,6 +29,7 @@
 //   GET      /api/mis-retenciones/receta                admin+
 //   PUT/DEL  /api/mis-retenciones/receta                superadmin (DELETE = restaurar)
 //   GET      /api/mis-retenciones/:cuit?desde=&hasta=   retenciones bajadas y cobertura (conciliacion fiscal de Fulgoria)
+//   GET      /api/mis-retenciones/:cuit/export.csv?desde=&hasta=&tipo=&impuesto=&q=  CSV con los filtros del panel
 //   POST     /api/mis-retenciones/:cuit/sincronizar     { desde, hasta } admin+ u operador con ese CUIT -> 202
 //
 // Los bodies no se registran en la auditoria (logRequest guarda solo la ruta y el estado), asi
@@ -149,6 +150,13 @@ function crearRutas({ mc, fisherboy, constatacion } = {}) {
         const body = JSON.stringify({ ok: true, ...r });
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
         res.end(body);
+        return true;
+      }
+      if (req.method === 'GET' && seg[3] === 'export.csv' && !seg[4]) {
+        const q = url.searchParams;
+        const csv = await servicio().exportarRetencionesCsv(cuitMr, { desde: q.get('desde'), hasta: q.get('hasta'), tipo: q.get('tipo') || undefined, impuesto: q.get('impuesto') || undefined, q: q.get('q') || undefined });
+        res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="mis-retenciones-${cuitMr}.csv"`, 'Cache-Control': 'no-store' });
+        res.end(csv);
         return true;
       }
       if (req.method === 'POST' && seg[3] === 'sincronizar' && !seg[4]) {

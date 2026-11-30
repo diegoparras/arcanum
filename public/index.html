@@ -328,6 +328,7 @@ const NAV_ICON={
   contingencia:NI('<path d="M12 4 3 20h18z"/><path d="M12 10v4M12 17h.01"/>'),
   clientes:NI('<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6 6 0 0 1 3 5.5"/>'),
   mis:NI('<path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4 4 0 0 1 0 8.5"/><path d="M12 11v9M9 17l3 3 3-3"/>'),
+  retenciones:NI('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="m9 15 6-6"/><circle cx="9.5" cy="9.5" r="1"/><circle cx="14.5" cy="14.5" r="1"/>'),
   analisis:NI('<path d="M4 20h16"/><rect x="5" y="12" width="3.2" height="6" rx="1"/><rect x="10.4" y="6" width="3.2" height="12" rx="1"/><rect x="15.8" y="9" width="3.2" height="9" rx="1"/>'),
   recibidas:NI('<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="m9.5 14 2 2 3.5-4"/>'),
   servicios:NI('<rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>'),
@@ -338,13 +339,13 @@ const NAV_ICON={
 const NAV=[
   [null,[['panel','Panel']]],
   ['Facturar',[['emitir','Emitir'],['facturador','Facturador'],['comprobantes','Comprobantes'],['contingencia','Contingencia']]],
-  ['ARCA',[['clientes','Clientes'],['mis','Mis Comprobantes'],['analisis','Análisis'],['recibidas','Facturas recibidas'],['servicios','Servicios'],['generador','Generador']]],
+  ['ARCA',[['clientes','Clientes'],['mis','Mis Comprobantes'],['analisis','Análisis'],['retenciones','Mis Retenciones'],['recibidas','Facturas recibidas'],['servicios','Servicios'],['generador','Generador']]],
   ['Administración',[['webhooks','Webhooks'],['usuarios','Usuarios']]],
 ];
 const VIEWS=NAV.flatMap(g=>g[1]);
 // Secciones que dependen de algo opcional: Mis Comprobantes necesita Fisherboy configurado, y
 // Análisis aparece cuando hay comprobantes bajados.
-function disponible(v){if(v==='mis')return !!FUNC.misComprobantes;if(v==='analisis')return !!FUNC.analisis;return true;}
+function disponible(v){if(v==='mis'||v==='retenciones')return !!FUNC.misComprobantes;if(v==='analisis')return !!FUNC.analisis;return true;}
 function renderNav(cur){
   const admin=['superadmin','admin'].includes(ME.role);
   $('#nav').innerHTML=NAV.map(([grupo,items])=>{
@@ -377,7 +378,7 @@ function medirTopbar(){const h=document.querySelector('#appView header');if(h&&h
 addEventListener('resize',()=>{medirTopbar();if(!navMovil())cerrarNavMovil();else syncNavBtn();});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&document.documentElement.getAttribute('data-nav-movil')==='abierto')cerrarNavMovil();});
 let VISTA='panel';
-function go(v){if(!disponible(v))v='panel';if(navMovil())cerrarNavMovil();if(typeof mcPararTimers==='function')mcPararTimers();if(typeof faPararTimers==='function')faPararTimers();VISTA=v;renderNav(v);location.hash=v;const el=$('#view');if(el)el.innerHTML='<p class="hint">Cargando…</p>';({panel:vPanel,clientes:vClientes,servicios:vServicios,emitir:vEmitir,facturador:vFacturador,comprobantes:vComprobantes,mis:vMis,analisis:vAnalisis,recibidas:vRecibidas,contingencia:vContingencia,generador:vGenerador,webhooks:vWebhooks,usuarios:vUsuarios}[v]||vPanel)();if(v==='panel'||!['clientes','servicios','emitir','facturador','comprobantes','mis','analisis','recibidas','contingencia','generador','webhooks','usuarios'].includes(v))setTimeout(()=>{if(typeof avisoMasterKey==='function')avisoMasterKey();},600);}
+function go(v){if(!disponible(v))v='panel';if(navMovil())cerrarNavMovil();if(typeof mcPararTimers==='function')mcPararTimers();if(typeof faPararTimers==='function')faPararTimers();VISTA=v;renderNav(v);location.hash=v;const el=$('#view');if(el)el.innerHTML='<p class="hint">Cargando…</p>';({panel:vPanel,clientes:vClientes,servicios:vServicios,emitir:vEmitir,facturador:vFacturador,comprobantes:vComprobantes,mis:vMis,analisis:vAnalisis,retenciones:vRetenciones,recibidas:vRecibidas,contingencia:vContingencia,generador:vGenerador,webhooks:vWebhooks,usuarios:vUsuarios}[v]||vPanel)();if(v==='panel'||!['clientes','servicios','emitir','facturador','comprobantes','mis','analisis','retenciones','recibidas','contingencia','generador','webhooks','usuarios'].includes(v))setTimeout(()=>{if(typeof avisoMasterKey==='function')avisoMasterKey();},600);}
 
 async function boot(){
   try{ const me=await api('/api/auth/me'); ME=me.usuario; FUNC=me.funciones||{}; }catch(e){ showLogin(); return; }
@@ -779,6 +780,142 @@ async function vAnalisis(){
   $('#mca_clase').value=MCA.f.clase;$('#mca_q').value=MCA.f.q;mcaPeriodo(MCA.per||'12m',true);
   mcAplicar();mcConstRetomar();mcaPlegables($('#view'));
 }
+/* ---------- MIS RETENCIONES (sección propia): lo que los agentes informaron a ARCA ----------
+   Se baja con la misma clave fiscal y las mismas corridas que Mis Comprobantes. Acá se lista lo
+   bajado de un período: totales, por impuesto, por agente y el detalle. Los filtros (tipo, impuesto,
+   texto) se aplican en el navegador; el CSV los repite en el servidor. */
+const MR={f:{tipo:'',impuesto:'',q:''},per:'3m',filas:[],prefs:null};
+const MR_PER={mes:'Este mes',ant:'Mes anterior','3m':'Últimos 3 meses',anio:'Este año',anioant:'Año anterior',custom:'Personalizado'};
+function mrRangoPer(p){const h=new Date(),y=h.getUTCFullYear(),m=h.getUTCMonth(),d=(a,b,c)=>isoHoy(new Date(Date.UTC(a,b,c)));
+  return p==='mes'?[d(y,m,1),isoHoy(h)]:p==='ant'?[d(y,m-1,1),d(y,m,0)]:p==='anio'?[d(y,0,1),isoHoy(h)]:p==='anioant'?[d(y-1,0,1),d(y-1,11,31)]:[d(y,m-2,1),isoHoy(h)];}
+const mrFecha=s=>s?String(s).slice(0,10).split('-').reverse().join('/'):'';
+const mrImpuesto=r=>r.impuesto||(r.codigoImpuesto!=null?String(r.codigoImpuesto):'Sin impuesto');
+async function vRetenciones(){
+  mcPararTimers();
+  const v=$('#view');let tenants=[];try{({tenants}=await api('/api/tenants'));}catch{}
+  MC.cuit=MC.cuit||(tenants[0]&&tenants[0].cuit)||'';
+  if(!MR.desde){[MR.desde,MR.hasta]=mrRangoPer(MR.per);}
+  v.innerHTML=`<h2>Mis Retenciones</h2>
+   <p class="hint">Retenciones y percepciones que los agentes informaron a ARCA para el CUIT. Se bajan con el navegador de Fisherboy y la misma clave fiscal de Mis Comprobantes, y son las que usa la conciliación fiscal de Fulgoria. Tocá un total, un impuesto o un agente para filtrar.</p>
+   <div class="card"><div class="row"><div style="flex:1;min-width:220px"><label>CUIT</label>
+     <input id="mc_cuit" class="mono" list="mc_cuits" value="${esc(MC.cuit)}" placeholder="11 dígitos"></div>
+     <datalist id="mc_cuits">${tenants.map(t=>`<option value="${esc(t.cuit)}">${esc(t.nombre||'')}</option>`).join('')}</datalist>
+     <button style="margin-top:26px" onclick="MC.cuit=$('#mc_cuit').value.replace(/\\D/g,'');vRetenciones()">Ver</button></div></div>
+   <div class="card" style="margin-top:14px">
+     <div class="mca-filtros">
+       <select id="mr_per" aria-label="Período" onchange="mrPeriodo(this.value)">${Object.entries(MR_PER).map(([k,t])=>`<option value="${k}"${k===MR.per?' selected':''}>${t}</option>`).join('')}</select>
+       <input id="mr_desde" type="date" aria-label="Desde" value="${esc(MR.desde)}" onchange="mrFechaManual()"><input id="mr_hasta" type="date" aria-label="Hasta" value="${esc(MR.hasta)}" onchange="mrFechaManual()">
+       <div class="mca-seg" id="mr_seg" role="group" aria-label="Retenciones o percepciones">
+         <button type="button" data-v="">Todas</button><button type="button" data-v="retencion">Retenciones</button><button type="button" data-v="percepcion">Percepciones</button></div>
+       <select id="mr_imp" aria-label="Impuesto" onchange="MR.f.impuesto=this.value;mrPintar()"><option value="">Todos los impuestos</option></select>
+       <input id="mr_q" placeholder="Agente, CUIT o certificado" style="flex:1;min-width:180px" value="${esc(MR.f.q)}" onkeydown="if(event.key==='Enter'){MR.f.q=this.value.trim();mrPintar();}">
+       <button type="button" onclick="MR.f.q=$('#mr_q').value.trim();mrPintar()">Filtrar</button>
+     </div>
+     <div class="mca-chips" id="mr_chips"></div>
+     <div id="mr_cob" style="margin-top:12px"></div>
+     <div id="mr_kpis"></div>
+   </div>
+   <div class="f2" style="margin-top:14px">
+     <div class="card" style="overflow-x:auto"><h3 style="text-transform:none;margin-top:0">Por impuesto</h3><div id="mr_porimp"><p class="hint">Cargando…</p></div></div>
+     <div class="card" style="overflow-x:auto"><h3 style="text-transform:none;margin-top:0">Por agente</h3><div id="mr_porag"><p class="hint">Cargando…</p></div></div>
+   </div>
+   <div class="card" style="margin-top:14px"><div class="row" style="align-items:baseline"><h3 style="text-transform:none;margin:0">Detalle</h3>
+     <span class="hint" id="mr_resumen"></span><span style="margin-left:auto"><button onclick="mrExportar()">Exportar CSV</button></span></div>
+     <div id="mr_tabla" style="margin-top:10px;overflow-x:auto"><p class="hint">Cargando…</p></div></div>`;
+  mcaPlegables(v);
+  if(!/^\d{11}$/.test(MC.cuit)){['mr_tabla','mr_porimp','mr_porag'].forEach(id=>$('#'+id).innerHTML='<p class="hint">Elegí un CUIT.</p>');return;}
+  $('#mr_seg').querySelectorAll('button').forEach(b=>b.onclick=()=>{MR.f.tipo=b.dataset.v;mrPintar();});
+  mrCargar();
+}
+function mrPeriodo(p){MR.per=p;if(p!=='custom'){[MR.desde,MR.hasta]=mrRangoPer(p);$('#mr_desde').value=MR.desde;$('#mr_hasta').value=MR.hasta;mrCargar();}}
+function mrFechaManual(){const d=$('#mr_desde').value,h=$('#mr_hasta').value;if(!d||!h)return;MR.desde=d;MR.hasta=h;MR.per='custom';$('#mr_per').value='custom';mrCargar();}
+async function mrCargar(){
+  $('#mr_tabla').innerHTML='<p class="hint">Cargando…</p>';
+  try{const r=await api(`/api/mis-retenciones/${MC.cuit}?desde=${MR.desde}&hasta=${MR.hasta}`);
+    MR.filas=r.retenciones||[];MR.cob=r.cobertura||null;MR.truncado=!!r.truncado;
+    const imps=[...new Set(MR.filas.map(mrImpuesto))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+    if(MR.f.impuesto&&!imps.includes(MR.f.impuesto))MR.f.impuesto='';
+    $('#mr_imp').innerHTML='<option value="">Todos los impuestos</option>'+imps.map(i=>`<option value="${escA(i)}"${i===MR.f.impuesto?' selected':''}>${esc(i)}</option>`).join('');
+    pagReiniciar('mr');mrCobertura();mrPintar();
+  }catch(e){['mr_tabla','mr_porimp','mr_porag'].forEach(id=>$('#'+id).innerHTML=`<p class="hint">${esc(e.message)}</p>`);$('#mr_kpis').innerHTML='';$('#mr_cob').innerHTML='';}
+}
+/** Qué parte del período está bajada; si falta, ofrecer bajarlo (admin u operador). */
+function mrCobertura(){
+  const c=MR.cob,box=$('#mr_cob');if(!box)return;if(!c){box.innerHTML='';return;}
+  const opera=['superadmin','admin','operador'].includes(ME.role);
+  const rango=r=>`${mrFecha(r.desde)} a ${mrFecha(r.hasta)}`;
+  let h;
+  if(c.enCurso)h=`<span class="tag warn">BAJANDO</span> <span class="hint">Corrida ${Number(c.enCurso.corrida)} en curso (${rango(c.enCurso)}).</span> <button class="ghost" onclick="go('mis');setTimeout(()=>mcSeguir(${Number(c.enCurso.corrida)}),400)">Ver en vivo</button>`;
+  else if(c.cubre)h=`<span class="tag ok">PERÍODO COMPLETO</span> <span class="hint">${c.ultimaSincronizacion?`Última bajada: ${new Date(c.ultimaSincronizacion.terminada).toLocaleString('es-AR')}.`:''}</span>`;
+  else{const f=(c.faltan||[]).slice(0,3).map(rango).join(', ')+((c.faltan||[]).length>3?'…':'');
+    const err=c.ultimaCorrida&&c.ultimaCorrida.estado==='error'?` La última vez falló: ${esc(c.ultimaCorrida.error||'')}`:'';
+    h=`<span class="tag warn">FALTA BAJAR</span> <span class="hint">${c.sincronizado?`Sin bajar: ${esc(f)}.`:'Este período todavía no se bajó de ARCA.'}${err}${c.credencial===false?' Este CUIT no tiene clave fiscal cargada (Mis Comprobantes → Credencial de ARCA).':''}</span>
+      ${opera&&c.credencial!==false?` <button class="primary" onclick="mrBajar()">Bajar de ARCA</button>`:''}`;}
+  box.innerHTML=`<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">${h}</div>`;
+}
+async function mrBajar(){
+  try{const {corrida}=await api(`/api/mis-retenciones/${MC.cuit}/sincronizar`,{method:'POST',body:JSON.stringify({desde:MR.desde,hasta:MR.hasta})});
+    toast(`Bajando de ARCA (corrida ${corrida.id}). Se ve en vivo en Mis Comprobantes.`);mrCargar();}
+  catch(e){toast(e.message,true);}
+}
+function mrFiltradas(){const f=MR.f,q=f.q.toLowerCase(),qd=f.q.replace(/\D/g,'');
+  return MR.filas.filter(r=>(!f.tipo||(f.tipo==='retencion'?/^Ret/:/^Perc/).test(r.tipo||''))&&(!f.impuesto||mrImpuesto(r)===f.impuesto)
+    &&(!q||String(r.agente||'').toLowerCase().includes(q)||(qd.length>=3&&String(r.cuitAgente||'').includes(qd))||String(r.certificado||'').toLowerCase().includes(q)));}
+function mrChips(){const f=MR.f,ch=[];
+  if(f.tipo)ch.push(['tipo',f.tipo==='retencion'?'Retenciones':'Percepciones']);
+  if(f.impuesto)ch.push(['impuesto',f.impuesto]);if(f.q)ch.push(['q',`“${f.q}”`]);
+  $('#mr_chips').innerHTML=ch.map(([k,t])=>`<span class="tag">${esc(t)} <button type="button" class="linkbtn" aria-label="Quitar filtro" onclick="mrQuitar('${k}')">&times;</button></span>`).join('')+(ch.length>1?'<button type="button" class="ghost" style="padding:2px 8px;font-size:12px" onclick="mrQuitar()">Limpiar</button>':'');
+  $('#mr_seg').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===f.tipo));
+  $('#mr_imp').value=f.impuesto;$('#mr_q').value=f.q;}
+function mrQuitar(k){if(k)MR.f[k]='';else MR.f={tipo:'',impuesto:'',q:''};mrPintar();}
+function mrFiltro(k,v){MR.f[k]=MR.f[k]===v?'':v;mrPintar();}
+function mrPintar(){
+  if(!$('#mr_tabla'))return;
+  mrChips();pagReiniciar('mr');
+  const l=mrFiltradas(),suma=a=>a.reduce((s,r)=>s+Number(r.importe||0),0);
+  const ret=l.filter(r=>/^Ret/.test(r.tipo||'')),per=l.filter(r=>/^Perc/.test(r.tipo||''));
+  const agentes=new Set(l.map(r=>r.cuitAgente||r.agente).filter(Boolean));
+  const kpi=(lab,val,sub,click,on)=>`<button type="button" class="mca-kpi${on?' on':''}"${click?` onclick="${click}"`:' style="cursor:default"'}><div class="label">${lab}</div><div class="val">${val}</div><div class="sub">${sub}</div></button>`;
+  const n=x=>`${x.length.toLocaleString('es-AR')} ${x.length===1?'registro':'registros'}`;
+  $('#mr_kpis').innerHTML=`<div class="mca-kpis">${kpi('Total del período',mcaPlata(suma(l)),n(l),'',false)}${kpi('Retenciones',mcaPlata(suma(ret)),n(ret),"mrFiltro('tipo','retencion')",MR.f.tipo==='retencion')}${kpi('Percepciones',mcaPlata(suma(per)),n(per),"mrFiltro('tipo','percepcion')",MR.f.tipo==='percepcion')}${kpi('Agentes',agentes.size.toLocaleString('es-AR'),agentes.size===1?'retuvo o percibió':'retuvieron o percibieron','',false)}</div>`;
+  const total=suma(l)||1;
+  const agrupar=(clave)=>{const m=new Map();for(const r of l){const k=clave(r);const g=m.get(k)||{k,r,n:0,t:0};g.n++;g.t+=Number(r.importe||0);m.set(k,g);}return [...m.values()].sort((a,b)=>b.t-a.t);};
+  const porImp=agrupar(mrImpuesto);
+  $('#mr_porimp').innerHTML=porImp.length?`<table><tr><th>Impuesto</th><th>Cant.</th><th style="text-align:right">Importe</th><th style="text-align:right">%</th></tr>${porImp.map(g=>`<tr class="mca-click" tabindex="0" onclick="mrFiltro('impuesto',${jsA(g.k)})" onkeydown="if(event.key==='Enter')this.click()" title="Clic: filtrar por este impuesto"><td>${esc(g.k)}</td><td class="mono">${g.n}</td><td class="mono" style="text-align:right">${mcaPlata(g.t)}</td><td class="mono hint" style="text-align:right">${(g.t*100/total).toLocaleString('es-AR',{maximumFractionDigits:1})}%</td></tr>`).join('')}</table>`:'<p class="hint">Sin datos con estos filtros.</p>';
+  const porAg=agrupar(r=>r.cuitAgente||r.agente||'—');
+  $('#mr_porag').innerHTML=porAg.length?`<table><tr><th>Agente</th><th>Cant.</th><th style="text-align:right">Importe</th></tr>${porAg.slice(0,10).map(g=>`<tr class="mca-click" tabindex="0" onclick="mrFiltro('q',${jsA(g.r.cuitAgente||g.r.agente||'')})" onkeydown="if(event.key==='Enter')this.click()" title="Clic: ver solo este agente"><td>${esc(g.r.agente||'Sin nombre')} <span class="hint mono">${esc(g.r.cuitAgente||'')}</span></td><td class="mono">${g.n}</td><td class="mono" style="text-align:right">${mcaPlata(g.t)}</td></tr>`).join('')}</table>${porAg.length>10?`<p class="hint" style="margin:8px 0 0">Y ${porAg.length-10} agentes más (están en el detalle).</p>`:''}`:'<p class="hint">Sin datos con estos filtros.</p>';
+  $('#mr_resumen').textContent=MR.filas.length?`${l.length.toLocaleString('es-AR')} de ${MR.filas.length.toLocaleString('es-AR')} del período${MR.truncado?' (se muestran los primeros 20.000: acotá las fechas)':''}`:'';
+  mrPintarTabla();
+}
+const MR_COLS=[
+  ['fecha','Fecha',r=>r.fecha],['impuesto','Impuesto',r=>mrImpuesto(r).toLowerCase()],['regimen','Régimen',r=>String(r.regimen||'').toLowerCase()],
+  ['tipo','Tipo',r=>r.tipo||''],['agente','Agente',r=>String(r.agente||r.cuitAgente||'').toLowerCase()],['certificado','Certificado',r=>String(r.certificado||'')],
+  ['comprobante','Comprobante',r=>String(r.comprobante||'')],['importe','Importe',r=>Number(r.importe||0)],
+];
+function mrPrefs(){if(!MR.prefs){let p={};try{p=JSON.parse(localStorage.getItem('arcanum.mrTabla')||'{}');}catch{}MR.prefs={orden:MR_COLS.some(c=>c[0]===p.orden)?p.orden:'fecha',dir:p.dir===1?1:-1};}return MR.prefs;}
+function mrOrdenar(col){const p=mrPrefs();if(p.orden===col)p.dir=-p.dir;else{p.orden=col;p.dir=col==='importe'||col==='fecha'?-1:1;}try{localStorage.setItem('arcanum.mrTabla',JSON.stringify(p));}catch{}pagReiniciar('mr');mrPintarTabla();}
+function mrPintarTabla(){
+  const box=$('#mr_tabla');if(!box)return;const l=mrFiltradas();
+  if(!l.length){box.innerHTML=`<p class="hint">${MR.filas.length?'Ninguna retención o percepción pasa estos filtros.':'No hay retenciones ni percepciones bajadas en este período.'}</p>`;return;}
+  const p=mrPrefs(),col=MR_COLS.find(c=>c[0]===p.orden)||MR_COLS[0];
+  const filas=l.map((r,i)=>[col[2](r),i,r]).sort((x,y)=>{const a=x[0],b=y[0];const d=typeof a==='number'&&typeof b==='number'?a-b:String(a).localeCompare(String(b),'es',{numeric:true});return d?d*p.dir:x[1]-y[1];}).map(x=>x[2]);
+  const flecha=d=>`<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px"><path d="${d>0?'M6 15l6-6 6 6':'M6 9l6 6 6-6'}"/></svg>`;
+  const th=([k,t])=>`<th aria-sort="${p.orden===k?(p.dir>0?'ascending':'descending'):'none'}"${k==='importe'?' style="text-align:right"':''}><button type="button" class="linkbtn" style="text-decoration:none;color:inherit;font:inherit;font-weight:inherit;display:inline-flex;align-items:center;gap:4px" onclick="mrOrdenar('${k}')" title="Ordenar por ${t.toLowerCase()}">${t}${p.orden===k?flecha(p.dir):''}</button></th>`;
+  box.innerHTML=`<table><tr>${MR_COLS.map(th).join('')}</tr>${pagCortar('mr',filas).map(r=>`<tr>
+    <td class="mono nw">${mrFecha(r.fecha)}</td><td>${esc(mrImpuesto(r))}</td><td class="hint">${esc(r.regimen||'')}</td>
+    <td>${r.tipo?`<span class="tag">${esc(r.tipo)}</span>`:''}</td>
+    <td>${esc(r.agente||'')} <span class="hint mono">${esc(r.cuitAgente||'')}</span></td>
+    <td class="mono">${esc(r.certificado||'')}</td><td class="mono hint">${esc(r.comprobante||'')}${r.fechaComprobante&&r.fechaComprobante!==r.fecha?` <span class="hint">(${mrFecha(r.fechaComprobante)})</span>`:''}</td>
+    <td class="mono nw" style="text-align:right">${mcaPlata(r.importe)}</td></tr>`).join('')}</table>
+    ${pagHtml('mr',filas.length,'mrPintarTabla')}`;
+}
+async function mrExportar(){
+  const q=new URLSearchParams({desde:MR.desde,hasta:MR.hasta});for(const k of ['tipo','impuesto','q'])if(MR.f[k])q.set(k,MR.f[k]);
+  try{const r=await fetch(`/api/mis-retenciones/${MC.cuit}/export.csv?${q}`,{credentials:'include'});
+    if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'HTTP '+r.status);const b=await r.blob();const a=document.createElement('a');
+    a.href=URL.createObjectURL(b);a.download=`mis-retenciones-${MC.cuit}-${MR.desde}-a-${MR.hasta}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+  catch(e){toast(e.message,true);}
+}
 async function mcCredencial(admin){
   try{const {credencial:c,diaria:dd}=await api(`/api/mis-comprobantes/${MC.cuit}/credencial`);
     const hd=dd&&Number.isInteger(dd.hora)?(dd.ventana?` entre las ${dd.hora}:00 y las ${esc(dd.hasta)}`:` a las ${dd.hora}:00`):'';
@@ -816,6 +953,7 @@ async function mcRango(){
   try{const {rango:r}=await api(`/api/mis-comprobantes/${MC.cuit}/rango?tipo=${$('#mc_tipo').value}`);
     $('#mc_desde').value=r.desde;$('#mc_hasta').value=r.hasta;
     const f=d=>d?d.split('-').reverse().join('/'):'nunca';
+    if($('#mc_tipo').value==='retenciones'){$('#mc_rango').textContent='Mis Retenciones: el mes en curso y los dos anteriores. Lo bajado se ve en la sección Mis Retenciones; repetir un período no duplica nada.';return;}
     $('#mc_rango').textContent=r.primera
       ?`Primera sincronización: trae los últimos 12 meses. Si querés más historia, cambiá «Desde» (ARCA consulta de a 365 días y Arcanum divide el período solo).`
       :`Ya bajado: emitidos hasta ${f(r.cubierto.emitido)}, recibidos hasta ${f(r.cubierto.recibido)}. Arranca un poco antes de lo último bajado para tomar lo que ARCA muestra tarde; no se duplica nada.`;
@@ -828,12 +966,13 @@ async function mcCorridas(retomar){
     if(retomar&&viva)mcSeguir(viva.id);
   }catch(e){$('#mc_corridas').innerHTML=`<p class="hint">${esc(e.message)}</p>`;}
 }
+const MC_QUE={ambos:'Emitidos y recibidos',emitidos:'Emitidos',recibidos:'Recibidos',retenciones:'Mis Retenciones'};
 function mcPintarCorridas(){
   pagTabla('mc_corridas','corridas',MC.corridas||[],'<th>#</th><th>Qué</th><th>Rango</th><th>Estado</th><th>Cantidad</th><th>Inicio</th><th>Detalle</th>',c=>`<tr>
-      <td class="mono">${Number(c.id)}</td><td>${esc(c.tipo)}</td><td class="mono">${String(c.desde).slice(0,10)} a ${String(c.hasta).slice(0,10)}</td>
+      <td class="mono">${Number(c.id)}</td><td>${esc(MC_QUE[c.tipo]||c.tipo)}</td><td class="mono">${String(c.desde).slice(0,10)} a ${String(c.hasta).slice(0,10)}</td>
       <td><span class="tag ${c.estado==='terminado'?'ok':c.estado==='error'?'no':'warn'}">${esc(MC_ESTADO[c.estado]||c.estado)}</span></td>
       <td class="mono">${c.cantidad}</td><td class="hint">${new Date(c.iniciada_at).toLocaleString('es-AR')}</td>
-      <td class="hint">${esc(c.error||mcAvance(c,true))}${MC_VIVOS.includes(c.estado)?` <button class="ghost" onclick="mcSeguir(${Number(c.id)})">Ver en vivo</button> <button class="ghost" onclick="mcCancelar(${Number(c.id)})">Cancelar</button>`:''}${c.tiene_captura?` <button class="ghost" onclick="mcCaptura(${Number(c.id)})">Ver pantalla</button>`:''}</td></tr>`,'mcPintarCorridas','<p class="hint">Todavía no se sincronizó este CUIT.</p>');
+      <td class="hint">${esc(c.error||mcAvance(c,true))}${c.tipo==='retenciones'&&c.estado==='terminado'?` <button class="ghost" onclick="MR.desde=${jsA(String(c.desde).slice(0,10))};MR.hasta=${jsA(String(c.hasta).slice(0,10))};MR.per='custom';go('retenciones')">Ver retenciones</button>`:''}${MC_VIVOS.includes(c.estado)?` <button class="ghost" onclick="mcSeguir(${Number(c.id)})">Ver en vivo</button> <button class="ghost" onclick="mcCancelar(${Number(c.id)})">Cancelar</button>`:''}${c.tiene_captura?` <button class="ghost" onclick="mcCaptura(${Number(c.id)})">Ver pantalla</button>`:''}</td></tr>`,'mcPintarCorridas','<p class="hint">Todavía no se sincronizó este CUIT.</p>');
 }
 async function mcCancelar(id){
   if(!await confirmar({titulo:'Cancelar la sincronización',texto:'Se cierra la sesión del navegador en ARCA. Lo que ya se bajó queda guardado.',si:'Cancelar sincronización',no:'Seguir',tono:'aviso'}))return;
@@ -850,7 +989,7 @@ async function mcCaptura(id){
 }
 function mcHace(iso){const s=Math.max(0,Math.round((Date.now()-new Date(iso))/1000));return s<60?`${s} s`:`${Math.floor(s/60)} min ${s%60} s`;}
 function mcAvance(c,corto){const p=c&&c.progreso;if(!p||!MC_VIVOS.includes(c.estado))return '';
-  const tipo=p.tipo==='recibido'?'Recibidos':p.tipo==='emitido'?'Emitidos':'';
+  const tipo=p.tipo==='recibido'?'Recibidos':p.tipo==='emitido'?'Emitidos':p.tipo==='retenciones'?'Mis Retenciones':'';
   const ia=p.ia>0?` · el paso falló y la IA lo está reintentando (${p.ia} ${p.ia===1?'acción':'acciones'})`:'';
   return `${tipo?tipo+' · ':''}Paso ${p.paso} de ${p.total}: ${p.descripcion||'—'}${ia}${corto?'':` · último avance hace ${p.avance?mcHace(p.avance):'—'}`}`;}
 function mcSeguir(id){
