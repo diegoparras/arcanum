@@ -294,6 +294,31 @@ CREATE TABLE IF NOT EXISTS mc_comprobantes (
 );
 CREATE INDEX IF NOT EXISTS mc_comprobantes_fecha_idx ON mc_comprobantes (cuit, tipo, fecha DESC);
 
+-- Mis Retenciones (2.5): retenciones y percepciones que los agentes informaron para un CUIT. Se
+-- bajan con la misma clave fiscal y las mismas corridas que Mis Comprobantes (tipo 'retenciones').
+-- La columna clave identifica la fila (agente, certificado, fecha, impuesto, regimen, importe, comprobante).
+CREATE TABLE IF NOT EXISTS mr_retenciones (
+  id                SERIAL PRIMARY KEY,
+  cuit              TEXT NOT NULL,
+  clave             TEXT NOT NULL,
+  fecha             DATE NOT NULL,
+  impuesto          INTEGER,
+  impuesto_desc     TEXT,
+  regimen           INTEGER,
+  regimen_desc      TEXT,
+  tipo              TEXT,
+  agente_cuit       TEXT,
+  agente            TEXT,
+  certificado       TEXT,
+  comprobante       TEXT,
+  fecha_comprobante DATE,
+  importe           NUMERIC(18,2) NOT NULL,
+  corrida_id        INTEGER,
+  actualizado_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (cuit, clave)
+);
+CREATE INDEX IF NOT EXISTS mr_retenciones_fecha_idx ON mr_retenciones (cuit, fecha DESC);
+
 -- Emisiones en vuelo (0.10): pedido mandado a ARCA cuya respuesta todavia no se conoce.
 CREATE TABLE IF NOT EXISTS emisiones_en_vuelo (
   idempotency_key TEXT NOT NULL,
