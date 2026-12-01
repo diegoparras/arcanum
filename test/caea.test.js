@@ -169,3 +169,45 @@ test('al pedir un CAEA se guarda el punto de venta con el que se pidio', async (
   await s.asegurar('20314159269');
   assert.ok(repo.guardados.every((g) => g.punto_venta === 9));
 });
+
+// ---------- resumen (herramienta MCP estado_caea, 2.7.0) ----------
+test('resumen: quincenas, comprobantes sin informar, sin movimiento pendiente y alerta por la fecha tope', async () => {
+  // HOY = 20/11/2026. La 1ra quincena de noviembre vencio el 15 y su tope es el 20 (hoy): urgente.
+  const caeas = [
+    { id: 2, periodo: 202611, orden: 2, caea: '22222222222222', vig_desde: '20261116', vig_hasta: '20261130', tope_inf: '20261205', punto_venta: 9 },
+    { id: 1, periodo: 202611, orden: 1, caea: '11111111111111', vig_desde: '20261101', vig_hasta: '20261115', tope_inf: '20261120', punto_venta: 9 },
+    { id: 0, periodo: 202610, orden: 2, caea: '00000000000000', vig_desde: '20261016', vig_hasta: '20261031', tope_inf: '20261105', punto_venta: 9 },
+  ];
+  const { s, repo } = armar({ caeas, comprobantesCaea: { 22222222222222: 1, '00000000000000': 4 } });
+  repo.pend = [
+    { id: 7, numero: 11, raw: { caea: '22222222222222' } },
+    { id: 8, numero: 12, raw: { caea: '22222222222222', informeError: '10016: fecha' } },
+  ];
+  const r = await s.resumen('20314159269');
+  assert.strictEqual(r.activo, true);
+  assert.strictEqual(r.puntoVenta, 9);
+  assert.deepStrictEqual(r.quincenaActual, { periodo: 202611, orden: 2, tieneCaea: true });
+  assert.deepStrictEqual(r.proximaQuincena, { periodo: 202612, orden: 1, tieneCaea: false });
+  assert.strictEqual(r.pendientesInformar, 2);
+  const [q2, q1, q0] = r.caeas;
+  assert.deepStrictEqual([q2.estado, q2.vigenciaDesde, q2.topeInforme, q2.sinInformar, q2.conErrorAlInformar, q2.alerta], ['vigente', '2026-11-16', '2026-12-05', 2, 1, 'pendiente']);
+  assert.deepStrictEqual([q1.estado, q1.comprobantes, q1.sinMovimiento, q1.diasParaTope, q1.alerta], ['vencido', 0, 'falta_informar', 0, 'urgente']);
+  assert.deepStrictEqual([q0.estado, q0.sinMovimiento, q0.alerta], ['vencido', null, 'ok']);
+  assert.strictEqual(r.alerta, 'urgente');
+});
+
+test('resumen: CUIT que nunca prendio CAEA', async () => {
+  const { s } = armar({ config: null });
+  const r = await s.resumen('20314159269');
+  assert.deepStrictEqual(r, { cuit: '20314159269', activo: false, puntoVenta: null, minutosEspera: null, quincenaActual: { periodo: 202611, orden: 2, tieneCaea: false }, proximaQuincena: { periodo: 202612, orden: 1, tieneCaea: false }, pendientesInformar: 0, caeas: [], alerta: 'ok' });
+});
+
+test('resumen: tope vencido con algo sin informar', async () => {
+  const caeas = [{ id: 1, periodo: 202610, orden: 2, caea: '33333333333333', vig_desde: '20261016', vig_hasta: '20261031', tope_inf: '20261105', punto_venta: 9 }];
+  const { s, repo } = armar({ caeas, comprobantesCaea: { 33333333333333: 1 } });
+  repo.pend = [{ id: 9, numero: 3, raw: { caea: '33333333333333' } }];
+  const r = await s.resumen('20314159269');
+  assert.strictEqual(r.caeas[0].alerta, 'tope_vencido');
+  assert.strictEqual(r.caeas[0].diasParaTope, -15);
+  assert.strictEqual(r.alerta, 'tope_vencido');
+});

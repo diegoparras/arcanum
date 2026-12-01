@@ -196,8 +196,54 @@ function crear({ repo, wsfev1, webhooks, ahora = () => new Date() } = {}) {
     return n;
   }
 
+  /**
+   * Como esta el CAEA de un CUIT, para leer (herramienta MCP estado_caea): las quincenas pedidas, que
+   * falta informar y cuanto queda hasta la fecha tope. No llama a ARCA ni cambia nada.
+   * alerta: tope_vencido (paso la fecha tope y falta informar) > urgente (2 dias o menos) >
+   * pendiente (falta informar, con tiempo) > ok.
+   */
+  async function resumen(cuit) {
+    const cfg = await repo.config(cuit);
+    const hoy = ymd(ahora());
+    const pendientes = await repo.pendientesInformar(cuit);
+    const lista = await repo.caeas(cuit);
+    const isoDe = (s) => (s && /^\d{8}$/.test(String(s)) ? `${String(s).slice(0, 4)}-${String(s).slice(4, 6)}-${String(s).slice(6, 8)}` : s || null);
+    const caeas = [];
+    for (const c of lista.slice(0, 6)) {
+      const pv = Number(c.punto_venta || (cfg && cfg.punto_venta)) || null;
+      const delCaea = pendientes.filter((p) => (p.raw || {}).caea === c.caea);
+      const usados = Number(await repo.cantidadConCaea(c.caea)) || 0;
+      const estado = c.vig_hasta < hoy ? 'vencido' : c.vig_desde > hoy ? 'futuro' : 'vigente';
+      const sinMovimiento = estado === 'vencido' && usados === 0 ? (pv && (await repo.sinMovHecho(c.id, pv)) ? 'informado' : 'falta_informar') : null;
+      const dias = c.tope_inf ? diasEntre(hoy, String(c.tope_inf)) : null;
+      const falta = delCaea.length > 0 || sinMovimiento === 'falta_informar';
+      caeas.push({
+        periodo: Number(c.periodo), orden: Number(c.orden), caea: c.caea, puntoVenta: pv, estado,
+        vigenciaDesde: isoDe(c.vig_desde), vigenciaHasta: isoDe(c.vig_hasta), topeInforme: isoDe(c.tope_inf), diasParaTope: dias,
+        comprobantes: usados, sinInformar: delCaea.length,
+        conErrorAlInformar: delCaea.filter((p) => (p.raw || {}).informeError).length,
+        sinMovimiento,
+        alerta: !falta ? 'ok' : dias !== null && dias < 0 ? 'tope_vencido' : dias !== null && dias <= 2 ? 'urgente' : 'pendiente',
+      });
+    }
+    const [actual, proxima] = quincenasAPedir(ahora());
+    const tiene = (q) => lista.some((c) => Number(c.periodo) === q.periodo && Number(c.orden) === q.orden);
+    const orden = ['ok', 'pendiente', 'urgente', 'tope_vencido'];
+    return {
+      cuit,
+      activo: !!(cfg && cfg.activo),
+      puntoVenta: cfg && cfg.punto_venta ? Number(cfg.punto_venta) : null,
+      minutosEspera: cfg && cfg.minutos_espera != null ? Number(cfg.minutos_espera) : null,
+      quincenaActual: { ...actual, tieneCaea: tiene(actual) },
+      proximaQuincena: { ...proxima, tieneCaea: tiene(proxima) },
+      pendientesInformar: pendientes.length,
+      caeas,
+      alerta: caeas.reduce((a, c) => (orden.indexOf(c.alerta) > orden.indexOf(a) ? c.alerta : a), 'ok'),
+    };
+  }
+
   return {
-    asegurar, corresponde, emitirConCaea, informarPendientes, informarSinMovimiento, avisos,
+    asegurar, corresponde, emitirConCaea, informarPendientes, informarSinMovimiento, avisos, resumen,
     config: (cuit) => repo.config(cuit),
     guardarConfig: (cuit, c, usuario) => repo.guardarConfig(cuit, c, usuario),
     estado: async (cuit) => ({ config: await repo.config(cuit), caeas: await repo.caeas(cuit), pendientes: (await repo.pendientesInformar(cuit)).length }),

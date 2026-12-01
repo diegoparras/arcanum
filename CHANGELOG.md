@@ -3,7 +3,33 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
-## [2.6.1] - 2026-11-30
+## [2.7.0] - 2026-11-30
+
+### Agregado
+- **Seis herramientas nuevas en el servidor MCP**, todas de solo consulta (ahora son 25):
+  - `mis_retenciones`: las retenciones y percepciones de un período, con el total, lo retenido y
+    lo percibido, los totales por impuesto y por agente (con su nombre) y si el período está
+    bajado entero. Filtra por impuesto, tipo y agente; con `detalle` trae hasta 50 movimientos.
+  - `posicion_iva`: estimación del IVA del mes de un responsable inscripto. Débito fiscal menos
+    crédito fiscal (de Mis Comprobantes) menos las retenciones y percepciones de IVA (códigos 30,
+    216 y 767 de Mis Retenciones), con lo que quedaría a pagar o de libre disponibilidad. Avisa lo
+    que falta bajar y si el CUIT emite solo clase C. No suma saldos de meses anteriores: no
+    reemplaza la declaración jurada.
+  - `analisis_comprobantes`: lo que muestra la vista Análisis del panel (facturado y comprado
+    contra el período anterior, IVA débito y crédito, mes a mes, los 5 principales clientes y
+    proveedores y totales por tipo).
+  - `estado_caea`: si el CAEA está prendido, si ya está el de esta quincena y el de la próxima, y
+    por cada CAEA lo que falta informar y los días hasta la fecha tope, con una alerta (ok,
+    pendiente, urgente o tope_vencido). Lee lo guardado: no consulta a ARCA.
+  - `facturador_pendientes`: lo pendiente del facturador masivo, con el semáforo de atraso, el
+    más atrasado primero.
+  - `chequeo_cliente`: en una sola respuesta, el certificado, la clave fiscal, la última bajada de
+    Mis Comprobantes y de Mis Retenciones, los datos que faltan para el PDF, las comunicaciones
+    sin leer de la e-Ventanilla (sin abrirlas), el CAEA y la cola de emisión, con las alertas
+    ordenadas de la más grave a la menos grave. Si una parte no se puede revisar, sigue con el
+    resto.
+- Emitir sigue fuera del MCP: se hace por la API REST con una clave de rol `operador`.
+
 
 ### Agregado
 - **Mis Retenciones muestra el nombre de cada agente.** La API de ARCA trae solo el CUIT: Arcanum

@@ -279,6 +279,12 @@ Arcanum necesita su **URL pública**: `ARCANUM_PUBLIC_URL` o el menú **Suite Es
 | `mis_comprobantes` · `listar_comprobantes_descargados` | Resumen y listado paginado de lo bajado de Mis Comprobantes |
 | `topes_monotributo` · `constatacion_recibidos` | Monotributo y constatación de recibidos |
 | `facturas_recibidas` · `factura_recibida` · `resumen_facturas_recibidas` · `verificar_factura` | Facturas recibidas (con Factorum) |
+| `mis_retenciones` | Retenciones y percepciones del período, por impuesto y por agente |
+| `posicion_iva` | Estimación del IVA del mes: débito, crédito y retenciones de IVA |
+| `analisis_comprobantes` | Facturado contra el período anterior, meses y principales clientes y proveedores |
+| `estado_caea` | Quincenas pedidas, qué falta informar y días hasta la fecha tope |
+| `facturador_pendientes` | Lo pendiente del facturador masivo, el más atrasado primero |
+| `chequeo_cliente` | Todo lo que hay que mirar de un CUIT, con las alertas primero |
 
 Para que un asistente facture: `vista_previa_comprobante`, una persona aprueba, y la emisión va por la API REST con una clave de rol `operador`.
 

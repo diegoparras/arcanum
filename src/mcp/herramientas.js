@@ -22,6 +22,8 @@
 //   factura_recibida    -> una de ellas, con hallazgos, origenes y correcciones
 //   resumen_facturas_recibidas -> totales por alicuota, estado y tipo
 //   verificar_factura   -> veredicto de una factura (Factorum, guardar=false: no persiste nada)
+//   mis_retenciones, posicion_iva, analisis_comprobantes, estado_caea, facturador_pendientes y
+//   chequeo_cliente -> ver herramientasFiscales.js
 //
 // Las respuestas son datos (JSON), no instrucciones para un asistente.
 
@@ -1120,6 +1122,7 @@ const HERRAMIENTAS = [
   riesgoTool, recientesTool, ventanillaTool, certTool, vistaPreviaTool,
   misComprobantesTool, listarDescargadosTool, topesMonotributoTool, constatacionTool, colaTool,
   ...crearHerramientasFactorum(),
+  ...require('./herramientasFiscales').crearHerramientasFiscales({ ayudas: { cuit11, error, resolverEmisor, fechaIso, TIPOS } }),
 ];
 
 module.exports = {
