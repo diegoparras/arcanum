@@ -11,13 +11,23 @@
 // de ARCA usan SECLEVEL=1, que acepta esa clave sin bajar a SECLEVEL=0, y siguen exigiendo
 // TLS 1.2 y certificado valido. Webhooks, OIDC y cualquier otro destino quedan con la
 // seguridad por defecto de Node.
+//
+// Ademas, algunos servidores de ARCA no mandan el certificado intermedio (sud-ws.cloud.afip.gob.ar):
+// Node no lo completa solo y falla con UNABLE_TO_VERIFY_LEAF_SIGNATURE. Las conexiones a ARCA
+// confian en las mismas raices de siempre mas esos intermedios (ver intermediosArca.js).
 
+const tls = require('node:tls');
 const { Agent, fetch: undiciFetch } = require('undici');
+const { INTERMEDIOS_ARCA } = require('./intermediosArca');
+
+// Las raices que Node usa por defecto (incluye NODE_EXTRA_CA_CERTS donde la version lo permite).
+const RAICES = typeof tls.getCACertificates === 'function' ? tls.getCACertificates('default') : tls.rootCertificates;
 
 /** Opciones TLS para ARCA. Congeladas: nadie las relaja mas en tiempo de ejecucion. */
 const OPCIONES_TLS_ARCA = Object.freeze({
   ciphers: 'DEFAULT@SECLEVEL=1',
   minVersion: 'TLSv1.2',
+  ca: Object.freeze([...RAICES, ...INTERMEDIOS_ARCA]),
 });
 
 /** Dominios de ARCA (y de AFIP, su nombre anterior) que usan los web services. */

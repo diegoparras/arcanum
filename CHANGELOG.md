@@ -3,6 +3,14 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.7] - 2026-12-01
+
+### Corregido
+- Deuda de un contribuyente (sud_restricciones) figuraba caído con "UNABLE_TO_VERIFY_LEAF_SIGNATURE": el
+  servidor de producción de ARCA no manda el certificado intermedio de Sectigo, y Node no lo completa
+  solo como un navegador. Arcanum lo trae y lo usa solo para conectarse con ARCA. No agrega
+  confianza nueva: está firmado por una raíz que Node ya trae.
+
 ## [2.8.6] - 2026-12-01
 
 ### Cambiado

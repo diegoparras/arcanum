@@ -75,7 +75,8 @@ test.after(() => new Promise((r) => servidor.close(r)));
 
 function conectar(opciones) {
   return new Promise((resolve, reject) => {
-    const s = tls.connect({ host: '127.0.0.1', port: puerto, servername: 'localhost', ca, ...opciones });
+    // La CA local va al final: las opciones de ARCA traen sus raices y aca se prueba el DH, no la cadena.
+    const s = tls.connect({ host: '127.0.0.1', port: puerto, servername: 'localhost', ...opciones, ca });
     s.once('secureConnect', () => { s.destroy(); resolve('ok'); });
     s.once('error', reject);
   });
