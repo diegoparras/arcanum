@@ -445,7 +445,7 @@ async function vPanel(){
   const bars=serie.map(s=>`<div class="b" title="${ddmm(s.dia)}: ${s.n} ${s.n===1?'emisión':'emisiones'}" style="height:${s.n?Math.max(4,Math.round(s.n/max*100)):0}%"></div>`).join('');
   const sinEmisiones=!serie.some(s=>s.n);
   const grafico=serie.length?`<div class="bars">${bars}</div><div class="bars-eje"><span>${ddmm(serie[0].dia)}</span><span>${sinEmisiones?'Sin emisiones en estos 14 días':`Máximo: ${max} por día`}</span><span>${ddmm(serie[serie.length-1].dia)}</span></div>`:'<span class="hint">Sin datos de emisiones.</span>';
-  const arca=m.arca.map(a=>`<tr><td>${esc(a.servicio)}</td><td><span class="dot ${a.ok?'ok':'bad'}"></span>${a.ok?'OK':'caído'}</td><td class="mono">${a.uptime24h??'—'}%</td><td class="mono">${a.latencia??'—'} ms</td></tr>`).join('')||'<tr><td colspan="4" class="hint">El monitor corre cada 5 min; esperá el primer chequeo.</td></tr>';
+  window._estadoArca=m.arca||[];
   v.innerHTML=`
    <div class="grid">
      <div class="card stat"><div class="label">Emisiones hoy</div><div class="val">${m.emisiones.hoy}</div></div>
@@ -455,7 +455,18 @@ async function vPanel(){
      <div class="card stat"><div class="label">Peticiones 24h</div><div class="val">${m.peticiones24h.total}</div><div class="hint">${m.peticiones24h.errores} errores · ${m.peticiones24h.latenciaMedia}ms</div></div>
    </div>
    <h2>Emisiones (14 días)</h2><div class="card">${grafico}</div>
-   <h2>Estado de ARCA</h2><div class="card"><table><thead><tr><th>Servicio</th><th>Estado</th><th>Uptime 24h</th><th>Latencia</th></tr></thead><tbody>${arca}</tbody></table></div>`;
+   <h2>Estado de ARCA</h2><div class="card"><p class="hint" style="margin:0 0 10px">Todos los servicios del catálogo. "Operación de prueba" llama al servicio sin credenciales cada 5 minutos; "contrato" pide su WSDL cada 30 minutos y confirma que responde, no que los datos del catálogo estén bien. Los caídos van primero, con lo que contestó ARCA.</p><div id="estado_arca"></div></div>`;
+  pintarEstadoArca();
+}
+const CHEQUEO_ARCA={prueba:'operación de prueba',contrato:'contrato (WSDL)',baja:'—'};
+function pintarEstadoArca(){
+  pagTabla('estado_arca','estado_arca',window._estadoArca||[],'<th>Servicio</th><th>Estado</th><th>Chequeo</th><th>Uptime 24h</th><th>Latencia</th>',a=>{
+    const est=a.chequeo==='baja'?'<span class="dot idle"></span>dado de baja':a.ok===true?'<span class="dot ok"></span>OK':a.ok===false?'<span class="dot bad"></span>caído':'<span class="dot idle"></span><span class="hint">sin chequeo todavía</span>';
+    return `<tr><td>${esc(a.nombre||a.servicio)}<div class="hint mono">${esc(a.servicio)}</div></td>
+      <td>${est}${a.motivo?`<div class="hint">${esc(a.motivo)}</div>`:''}</td>
+      <td class="hint">${esc(CHEQUEO_ARCA[a.chequeo]||'')}</td>
+      <td class="mono">${a.uptime24h!=null?a.uptime24h+'%':'—'}</td><td class="mono">${a.latencia!=null?a.latencia+' ms':'—'}</td></tr>`;
+  },'pintarEstadoArca','<p class="hint">El monitor corre cada 5 min; esperá el primer chequeo.</p>');
 }
 
 /* ---------- CLIENTES ---------- */

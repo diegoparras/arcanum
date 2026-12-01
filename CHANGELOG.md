@@ -3,6 +3,18 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.2] - 2026-11-30
+
+### Cambiado
+- Estado de ARCA (panel): muestra los 48 servicios del catálogo, no solo los que tienen operación
+  de prueba. El resto se chequea pidiendo su contrato (WSDL, sin credenciales) cada 30 minutos: confirma
+  que el servicio responde, no que los datos del catálogo estén bien. Cada fila dice cómo se chequea;
+  los dados de baja figuran como tales. Los caídos van primero y la tabla tiene paginación.
+
+### Agregado
+- Cuando un servicio cae, el panel muestra el motivo (lo que contestó ARCA) y el registro del
+  servidor deja una línea al caer y otra al volver, sin repetirla en cada chequeo.
+
 ## [2.8.1] - 2026-11-30
 
 ### Cambiado

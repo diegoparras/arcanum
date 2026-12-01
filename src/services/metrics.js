@@ -18,7 +18,7 @@ async function resumen({ cuits = null } = {}) {
   const [estado, uptime, emisiones, serie, tokens, certs, reqs] = await Promise.all([
     // Estado actual de cada servicio (ultimo chequeo).
     db.query(
-      `SELECT DISTINCT ON (service) service, ok, latency_ms, checked_at
+      `SELECT DISTINCT ON (service) service, ok, latency_ms, checked_at, detail
        FROM service_status WHERE entorno = $1 ORDER BY service, checked_at DESC`,
       [env],
     ),
@@ -64,18 +64,27 @@ async function resumen({ cuits = null } = {}) {
   const uptimeMap = {};
   for (const r of uptime.rows) uptimeMap[r.service] = { uptime: Number(r.uptime), latencia: Number(r.lat) };
 
-  // Solo reportamos servicios que hoy se monitorean (tienen dummy sin-auth).
-  const monitoreados = new Set(catalog.list().filter((s) => s.dummyOp).map((s) => s.id));
+  // Todos los servicios habilitados del catalogo: como se chequea cada uno (operacion de prueba o
+  // contrato WSDL), su ultimo estado con el motivo si cayo, y los dados de baja. Caidos primero.
+  const ultimo = new Map(estado.rows.map((r) => [r.service, r]));
+  const peso = (a) => (a.ok === false ? 0 : a.ok === true ? 1 : a.chequeo === 'baja' ? 3 : 2);
+  const arca = catalog.list().filter((s) => s.enabled !== false).map((s) => {
+    const r = s.baja ? null : ultimo.get(s.id);
+    return {
+      servicio: s.id,
+      nombre: s.nombre || s.id,
+      chequeo: s.baja ? 'baja' : s.dummyOp ? 'prueba' : 'contrato',
+      ok: r ? r.ok : null,
+      motivo: r && !r.ok ? (r.detail || null) : null,
+      latencia: r ? r.latency_ms : null,
+      uptime24h: r ? uptimeMap[s.id]?.uptime ?? null : null,
+      ultimoChequeo: r ? r.checked_at : null,
+    };
+  }).sort((a, b) => peso(a) - peso(b) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
 
   return {
     entorno: env,
-    arca: estado.rows.filter((r) => monitoreados.has(r.service)).map((r) => ({
-      servicio: r.service,
-      ok: r.ok,
-      latencia: r.latency_ms,
-      uptime24h: uptimeMap[r.service]?.uptime ?? null,
-      ultimoChequeo: r.checked_at,
-    })),
+    arca,
     emisiones: {
       hoy: Number(emisiones.rows[0].hoy),
       total: Number(emisiones.rows[0].total),
@@ -106,6 +115,7 @@ async function prometheus() {
   lines.push('# TYPE arcanum_peticiones_errores_24h gauge');
   lines.push(`arcanum_peticiones_errores_24h ${r.peticiones24h.errores}`);
   for (const a of r.arca) {
+    if (a.ok == null) continue; // sin chequeo todavia, o dado de baja
     lines.push(`arcanum_servicio_up{servicio="${a.servicio}"} ${a.ok ? 1 : 0}`);
     if (a.latencia != null) lines.push(`arcanum_servicio_latencia_ms{servicio="${a.servicio}"} ${a.latencia}`);
   }

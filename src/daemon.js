@@ -27,6 +27,41 @@ const apikeys = require('./auth/apikeys');
 
 const timers = [];
 let lastArcaOk = true;
+const estadoPrevio = new Map(); // servicio -> ok del ultimo chequeo (para registrar solo los cambios)
+const ultimoContrato = new Map(); // servicio -> ms del ultimo chequeo por contrato
+const CADA_CONTRATO_MS = 30 * 60 * 1000; // el WSDL se pide cada 30 min, no en cada vuelta
+
+/** Una linea en el registro solo cuando un servicio cae o vuelve (no en cada chequeo). */
+function avisarCambioDeEstado(previo, id, ok, detalle, log = console.warn) {
+  const antes = previo.get(id);
+  previo.set(id, ok);
+  if (!ok && antes !== false) log(`[arcanum] monitor: ${id} caído: ${String(detalle || '').slice(0, 200)}`);
+  else if (ok && antes === false) log(`[arcanum] monitor: ${id} volvió a responder`);
+}
+
+/**
+ * Chequeo de un servicio sin operacion de prueba: pide su contrato (WSDL) por GET, sin
+ * credenciales, y da OK si llega un WSDL. Confirma que el servicio responde, no que los datos del
+ * catalogo (namespace, credenciales) esten bien.
+ */
+async function chequearContrato(svc, entorno, fetchFn) {
+  const url = catalog.endpoint(svc, entorno);
+  catalog.validarEndpoint(url); // solo hosts de ARCA
+  const wsdlUrl = url.includes('?') ? url : url.toLowerCase().includes('.asmx') ? `${url}?WSDL` : `${url}?wsdl`;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), config.soapTimeoutMs || 20000);
+  try {
+    const r = await (fetchFn || require('./soap/tlsArca').fetchArca)(wsdlUrl, { signal: ctrl.signal });
+    if (!r.ok) throw new Error(`El contrato (WSDL) respondió HTTP ${r.status}`);
+    const txt = String(await r.text()).slice(0, 4000);
+    if (!/<(\w+:)?definitions[\s>]/.test(txt)) throw new Error('La respuesta no es un WSDL (puede ser una página de mantenimiento)');
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Sin respuesta del contrato (WSDL) a tiempo');
+    throw e;
+  } finally {
+    clearTimeout(t);
+  }
+}
 
 function maskCuit(c) {
   const s = String(c || '');
@@ -41,19 +76,28 @@ async function monitor() {
   db.query('DELETE FROM requests WHERE ts < now() - make_interval(days => $1)', [dias]).catch(() => {});
   // La auditoria de la suite Escriba (2.2.0) con la misma retencion.
   db.query('DELETE FROM suite_auditoria WHERE ts < now() - make_interval(days => $1)', [dias]).catch(() => {});
-  const servicios = catalog.list().filter((s) => s.dummyOp);
+  // Todos los servicios habilitados y vigentes: con su operacion de prueba si la tienen; si no,
+  // pidiendo el contrato (WSDL), cada 30 minutos.
+  const servicios = catalog.list().filter((s) => s.enabled !== false && !s.baja);
   for (const s of servicios) {
+    if (!s.dummyOp) {
+      const ult = ultimoContrato.get(s.id);
+      if (ult && Date.now() - ult < CADA_CONTRATO_MS) continue;
+      ultimoContrato.set(s.id, Date.now());
+    }
     const t0 = Date.now();
     let ok = false;
     let detail = '';
     try {
       // e-Ventanilla es SOAP 1.2 + MTOM: usa su modulo rico, no el generico.
       if (s.id === 'eventanilla') await eventanilla.dummy(config.env);
-      else await engine.call(s.id, s.dummyOp, {}, { entorno: config.env });
+      else if (s.dummyOp) await engine.call(s.id, s.dummyOp, {}, { entorno: config.env });
+      else await chequearContrato(s, config.env);
       ok = true;
     } catch (e) {
-      detail = e.message.slice(0, 200);
+      detail = String(e.message || e).slice(0, 200);
     }
+    avisarCambioDeEstado(estadoPrevio, s.id, ok, detail);
     const latency = Date.now() - t0;
     try {
       await db.query('INSERT INTO service_status (service, entorno, ok, latency_ms, detail) VALUES ($1,$2,$3,$4,$5)', [
@@ -366,4 +410,4 @@ function stop() {
   timers.forEach(clearInterval);
 }
 
-module.exports = { start, stop, monitor, avisarVencimientos, revisarVentanilla, sincronizarMisComprobantes, procesarCola, caeaPedirYAvisar, caeaInformar, sincronizarEmitidos, backupDiario, sinSolapar, tocaDiaria, rangoDiario, horaMcDiaria, minutoDelCuit, horarioMc, tocaCuit };
+module.exports = { start, stop, monitor, avisarCambioDeEstado, chequearContrato, avisarVencimientos, revisarVentanilla, sincronizarMisComprobantes, procesarCola, caeaPedirYAvisar, caeaInformar, sincronizarEmitidos, backupDiario, sinSolapar, tocaDiaria, rangoDiario, horaMcDiaria, minutoDelCuit, horarioMc, tocaCuit };
