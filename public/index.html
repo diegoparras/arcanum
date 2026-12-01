@@ -2137,22 +2137,36 @@ const RICH_PRESETS={
   'e-Ventanilla: descargar PDF':{m:'GET',p:'/api/eventanilla/comunicacion/123456/adjunto?cuit=20111111112&n=0',b:null},
   'Genérico (cualquier servicio)':{m:'POST',p:'/api/ws/wsfev1/FEDummy',b:{cuit:'20111111112',params:{}}},
 };
+// Servicios del pasaje genérico (e-Ventanilla tiene sus endpoints propios en "Endpoint").
+function genServicios(){return (window._SVCS||[]).filter(s=>s.id!=='eventanilla');}
+function genSvc(id){return genServicios().find(s=>s.id===id)||null;}
+// Datos de Aduana que pide el servicio (tipoAgente, rol...): vienen del catálogo, no del contrato.
+function genExtras(id){const m=window._EXTRAS||{};return Object.prototype.hasOwnProperty.call(m,id)&&Array.isArray(m[id])?m[id]:[];}
+function genOpcionesSvc(pref){
+  const byCat={}; genServicios().forEach(s=>{const c=s.categoria||'otros';(byCat[c]=byCat[c]||[]).push(s);});
+  return Object.keys(byCat).sort((a,b)=>CAT_ORDEN.indexOf(a)-CAT_ORDEN.indexOf(b)).map(cat=>`<optgroup label="${esc(catNombre(cat))}">`
+    +byCat[cat].map(s=>`<option value="${esc(pref+s.id)}">${esc(s.nombre+(s.baja?' (dado de baja)':s.enabled===false?' (apagado)':''))}</option>`).join('')+'</optgroup>').join('');
+}
+// Operaciones leídas por servicio (se reusan al volver a un servicio) y turno del último pedido:
+// si se cambia de servicio rápido, solo se pinta la respuesta del último elegido.
+const GEN_OPS=new Map(); let genTurno=0;
+// Servicio de cada ejemplo armado: elegir el ejemplo lleva el explorador a ese servicio.
+const RICH_SVC={'Emitir comprobante (CAE)':'wsfev1','Último número autorizado':'wsfev1','Consultar comprobante':'wsfev1','Estado WSFEv1 (dummy)':'wsfev1',
+  'Exportación: emitir Factura E (WSFEX)':'wsfexv1','Exportación: último Nº (WSFEX)':'wsfexv1',
+  'Detalle: emitir con IVA por ítem (WSMTXCA)':'wsmtxca','Detalle: último Nº (WSMTXCA)':'wsmtxca',
+  'Consultar padrón A5 (constancia)':'padron_a5','Consultar padrón (A13)':'padron_a13',
+  'Apócrifos: ¿el CUIT está en la base?':'wsapoc','Genérico (cualquier servicio)':'wsfev1'};
 async function vGenerador(){
   const v=$('#view');
-  let services=[];
-  try{ services=(await api('/api/services')).servicios; }catch{}
-  window._SVCS=services;
-  const richOpts=Object.keys(RICH_PRESETS).map(k=>`<option value="r:${k}">${k}</option>`).join('');
-  const orden=CAT_ORDEN;
-  const byCat={}; services.forEach(s=>{ if(s.id==='eventanilla')return; (byCat[s.categoria||'otros']=byCat[s.categoria||'otros']||[]).push(s); });
-  let svcGroups=''; for(const cat of Object.keys(byCat).sort((a,b)=>orden.indexOf(a)-orden.indexOf(b))){
-    svcGroups+=`<optgroup label="${esc(catNombre(cat))}">`+byCat[cat].map(s=>`<option value="s:${esc(s.id)}">${esc(s.nombre)}</option>`).join('')+'</optgroup>'; }
-  const opts=`<optgroup label="Comunes (con ejemplo)">${richOpts}</optgroup>${svcGroups}`;
-  const svcOpts=services.map(s=>`<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join('');
+  let services=[], extras={}, errCat='';
+  try{ const r=await api('/api/services'); services=r.servicios||[]; extras=r.extras||{}; }catch(e){ errCat=e.message==='401'?'':e.message; }
+  window._SVCS=services; window._EXTRAS=extras; window._OPS=null; GEN_OPS.clear(); genTurno++;
+  const richOpts=Object.keys(RICH_PRESETS).map(k=>`<option value="r:${esc(k)}">${esc(k)}</option>`).join('');
+  const opts=`<optgroup label="Comunes (con ejemplo)">${richOpts}</optgroup>${genOpcionesSvc('s:')}`;
   v.innerHTML=`<h2>Generador de código</h2>
    <p class="hint">Elegí el endpoint, completá los datos y copiá el nodo de n8n listo para pegar, o el snippet en tu lenguaje.</p>
    <div class="card" style="max-width:780px">
-     <div class="f2"><div><label>Base URL <span class="hint">(para n8n en Docker: http://arcanum:8094)</span></label><input id="g_base" value="${location.origin}"></div>
+     <div class="f2"><div><label>Base URL <span class="hint">(para n8n en Docker: http://arcanum:8094)</span></label><input id="g_base" value="${esc(location.origin)}"></div>
      <div><label>API key (X-API-Key)</label><input id="g_key" value="TU_API_KEY" class="mono"></div></div>
      <label>Endpoint</label><select id="g_preset">${opts}</select>
      <div class="f2"><div><label>Método</label><select id="g_method"><option>GET</option><option>POST</option></select></div>
@@ -2161,38 +2175,89 @@ async function vGenerador(){
    </div>
    <div class="card" style="max-width:780px;margin-top:14px">
      <strong>Explorar operaciones de un servicio</strong>
-     <p class="hint">Lee el WSDL en vivo y te lista las operaciones y sus campos. Tocá "Usar" para cargarla en el generador.</p>
-     <div class="row"><select id="g_svc" style="max-width:360px">${svcOpts}</select><button onclick="cargarOps()">Ver operaciones</button></div>
-     <div id="g_ops" style="margin-top:10px"></div>
+     <p class="hint">Lee el contrato (WSDL) del servicio y lista sus operaciones con sus campos. Va junto con el endpoint: elegí un servicio acá o allá y el código se rehace. Tocá "Usar" para cargar una operación.</p>
+     <div class="row"><select id="g_svc" aria-label="Servicio a explorar" style="max-width:360px">${genOpcionesSvc('')}</select><button class="ghost" onclick="cargarOps(true)">Volver a leer</button></div>
+     <div id="g_ops" style="margin-top:10px" aria-live="polite"></div>
    </div>
    <div id="g_out" style="margin-top:16px"></div>`;
-  $('#g_preset').onchange=applyPreset;
+  $('#g_preset').onchange=()=>{applyPreset();const val=$('#g_preset').value;
+    const id=val.indexOf('s:')===0?val.slice(2):val.indexOf('r:')===0?RICH_SVC[val.slice(2)]:null;
+    if(id&&id!==$('#g_svc').value)return elegirServicio(id,'endpoint');};
+  $('#g_svc').onchange=()=>elegirServicio($('#g_svc').value,'explorador');
   ['g_base','g_key','g_method','g_path','g_body'].forEach(id=>$('#'+id).oninput=genAll);
+  $('#g_preset').value='r:'+Object.keys(RICH_PRESETS)[0];
   applyPreset();
+  const ini=genSvc('wsfev1')||genServicios()[0];
+  if(!ini){$('#g_ops').innerHTML=errCat?`<p class="hint">No se pudo leer el catálogo de servicios: ${esc(errCat)}</p>`:'<span class="hint">No hay servicios en el catálogo.</span>';return;}
+  $('#g_svc').value=ini.id;
+  return cargarOps(false);
 }
-async function cargarOps(){
-  const id=$('#g_svc').value; $('#g_ops').innerHTML='<span class="hint">Leyendo WSDL…</span>';
-  try{ const r=await api('/api/services/'+id+'/operaciones'); window._OPS={id,ops:r.operaciones};
-    $('#g_ops').innerHTML=r.operaciones.map((o,i)=>`<div class="row" style="border-top:1px solid var(--line);padding:7px 0"><div><span class="mono">${esc(o.nombre)}</span>${o.parametros.length?' <span class="hint">('+esc(o.parametros.map(p=>p.nombre).join(', '))+')</span>':''}</div><button class="ghost" style="margin-left:auto" onclick="usarOp(${i})">Usar</button></div>`).join('')||'<span class="hint">Sin operaciones legibles en el WSDL.</span>';
-  }catch(e){ $('#g_ops').innerHTML='<span class="hint">'+esc(e.message)+'</span>'; }
+// Un servicio elegido en el explorador o en "Endpoint" pasa al otro lado y se leen sus operaciones.
+function elegirServicio(id,origen){
+  if(!genSvc(id))return;
+  if(origen==='explorador'){$('#g_preset').value='s:'+id;applyPreset();}
+  else $('#g_svc').value=id;
+  return cargarOps(false);
 }
-function usarOp(i){
-  const {id,ops}=window._OPS, o=ops[i], params={};
-  o.parametros.forEach(p=>params[p.nombre]='');
-  $('#g_preset').value='Genérico (cualquier servicio)';
+async function cargarOps(actualizar){
+  const id=$('#g_svc').value, svc=genSvc(id), turno=++genTurno, box=$('#g_ops');
+  window._OPS=null;
+  if(!svc){if(genServicios().length)box.innerHTML='';return;}
+  if(svc.baja){const b=svc.baja;
+    box.innerHTML=`<p class="hint">ARCA dio de baja este servicio${b.desde?' (desde '+esc(b.desde)+')':''}. ${esc(b.motivo||'')}${b.reemplazo?' Usá '+esc(b.reemplazo)+'.':''}</p>`;return;}
+  let r=actualizar?null:GEN_OPS.get(id);
+  if(!r){
+    box.innerHTML=`<span class="hint">Leyendo el contrato de ${esc(svc.nombre)}…</span>`;
+    try{ r=await api('/api/services/'+encodeURIComponent(id)+'/operaciones'+(actualizar?'?actualizar=1':'')); }
+    catch(e){ if(turno===genTurno&&box.isConnected)box.innerHTML=e.message==='401'?'':`<p class="hint">${esc(e.message)}</p>`; return; }
+    GEN_OPS.set(id,r); // aunque llegue tarde: si se vuelve a este servicio, ya está
+    if(turno!==genTurno||!box.isConnected)return; // otro servicio elegido, o el usuario se fue de la vista
+  }
+  window._OPS={id,ops:r.operaciones||[]};
+  pintarOps();
+  completarGenerador();
+}
+function pintarOps(){
+  const ops=window._OPS.ops;
+  $('#g_ops').innerHTML=ops.length?ops.map((o,i)=>{
+    const campos=o.parametros&&o.parametros.length?' <span class="hint">('+esc(o.parametros.map(p=>p.nombre).join(', '))+')</span>':'';
+    const marca=o.prueba?' <span class="tag">operación de prueba</span>':'';
+    const accion=o.noSoportada
+      ?`<span class="hint" style="margin-left:auto;max-width:55%;text-align:right">No se arma por acá: ${esc(o.noSoportada)}</span>`
+      :`<button class="ghost" style="margin-left:auto" onclick="usarOp(${i})">Usar</button>`;
+    return `<div class="row" style="border-top:1px solid var(--line);padding:7px 0"><div><span class="mono">${esc(o.nombre)}</span>${campos}${marca}</div>${accion}</div>`;
+  }).join(''):'<span class="hint">El contrato no trae operaciones legibles.</span>';
+}
+// Cuerpo del pasaje genérico: cuit, los datos de Aduana que pide el servicio y los parámetros.
+function cuerpoGenerico(params,extras){const b={cuit:'20111111112'};(extras||[]).forEach(x=>{b[x.campo]=x.porDefecto||'';});b.params=params;return b;}
+// Con las operaciones ya leídas: si el generador está en ese servicio y el servicio no tiene operación
+// de prueba, toma la primera operación que se pueda usar (en vez de dejar OPERACION). Si el usuario ya
+// escribió el cuerpo mientras se leía el contrato, no se toca.
+function completarGenerador(){
+  const {id,ops}=window._OPS;
+  if($('#g_preset').value!=='s:'+id||$('#g_path').value!=='/api/ws/'+id+'/OPERACION'||$('#g_body').value!==window._genCuerpo)return;
+  let i=ops.findIndex(o=>!o.noSoportada&&!o.prueba); if(i<0)i=ops.findIndex(o=>!o.noSoportada);
+  if(i>=0)usarOp(i,true);
+}
+function usarOp(i,silencioso){
+  const o=window._OPS&&window._OPS.ops[i]; if(!o)return;
+  if(o.noSoportada){toast('Esta operación no se arma por el pasaje genérico',true);return;}
+  const id=window._OPS.id, params={};
+  (o.parametros||[]).forEach(p=>params[p.nombre]='');
+  if(genSvc(id))$('#g_preset').value='s:'+id;
   $('#g_method').value='POST'; $('#g_path').value='/api/ws/'+id+'/'+o.nombre;
-  $('#g_body').value=JSON.stringify({cuit:'20111111112',params},null,2);
-  genAll(); toast('Operación cargada: '+o.nombre);
+  $('#g_body').value=JSON.stringify(cuerpoGenerico(params,genExtras(id)),null,2);
+  genAll(); if(!silencioso)toast('Operación cargada: '+o.nombre);
 }
 function applyPreset(){
   const val=$('#g_preset').value; let p;
   if(val.indexOf('s:')===0){
     const id=val.slice(2); const svc=(window._SVCS||[]).find(s=>s.id===id);
     const op=(svc&&svc.dummyOp)||'OPERACION';
-    p={m:'POST',p:'/api/ws/'+id+'/'+op,b:{cuit:'20111111112',params:{}}};
+    p={m:'POST',p:'/api/ws/'+id+'/'+op,b:cuerpoGenerico({},genExtras(id))};
   } else { p=RICH_PRESETS[val.indexOf('r:')===0?val.slice(2):val]; }
   if(!p)return;
-  $('#g_method').value=p.m;$('#g_path').value=p.p;$('#g_body').value=p.b?JSON.stringify(p.b,null,2):'';genAll();
+  $('#g_method').value=p.m;$('#g_path').value=p.p;$('#g_body').value=p.b?JSON.stringify(p.b,null,2):'';window._genCuerpo=$('#g_body').value;genAll();
 }
 function genAll(){
   const base=$('#g_base').value.replace(/\/$/,''),key=$('#g_key').value,m=$('#g_method').value,url=base+$('#g_path').value;
@@ -2212,7 +2277,7 @@ function jsA(v){return esc(JSON.stringify(String(v==null?'':v)));}
 function copyBlock(i){navigator.clipboard.writeText($('#gb'+i).textContent);toast('Copiado');}
 function genCurl(m,url,key,body){let s=`curl -X ${m} "${url}" \\\n  -H "X-API-Key: ${key}"`;if(body){s+=` \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(body)}'`;}return s;}
 function genJS(m,url,key,body){return `const res = await fetch(${JSON.stringify(url)}, {\n  method: ${JSON.stringify(m)},\n  headers: {\n    "X-API-Key": ${JSON.stringify(key)}${body?',\n    "Content-Type": "application/json"':''}\n  }${body?`,\n  body: JSON.stringify(${JSON.stringify(body,null,2)})`:''}\n});\nconst data = await res.json();\nconsole.log(data);`;}
-function genPy(m,url,key,body){return `import requests\n\nr = requests.${m.toLowerCase()}(\n    ${JSON.stringify(url)},\n    headers={"X-API-Key": ${JSON.stringify(key)}}${body?`,\n    json=${pyLit(body,1)}`:''},\n)\nprint(r.json())`;}
+function genPy(m,url,key,body){return `import requests\n\nr = requests.${m.toLowerCase()}(\n    ${JSON.stringify(url)},\n    headers={"X-API-Key": ${JSON.stringify(key)}}${body?`,\n    json=${pyLit(body,2)}`:''},\n)\nprint(r.json())`;}
 function pyLit(v,ind){const pad='    '.repeat(ind),pad0='    '.repeat(ind-1);
   if(v===null)return 'None';if(v===true)return 'True';if(v===false)return 'False';
   if(typeof v==='number')return String(v);if(typeof v==='string')return JSON.stringify(v);

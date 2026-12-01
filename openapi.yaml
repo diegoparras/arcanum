@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Arcanum — Gateway REST para ARCA (ex-AFIP)
-  version: 2.8.3
+  version: 2.8.4
   description: >
     API REST self-hosted que envuelve los Web Services SOAP de ARCA. Firma WSAA
     100% local, token cacheado, multi-cliente y multi-entorno. Pensada para n8n.
@@ -316,7 +316,14 @@ paths:
       responses: { '200': { description: ok } }
 
   /api/services:
-    get: { tags: [Servicios], summary: Catálogo de servicios de ARCA, responses: { '200': { description: ok } } }
+    get:
+      tags: [Servicios]
+      summary: Catálogo de servicios de ARCA
+      description: >
+        `servicios` son las definiciones del catálogo. `extras` indica, para cada servicio que los
+        pide, los datos de Aduana que el pedido genérico (/api/ws) tiene que traer junto a `cuit` y
+        `params`: { id: [{ campo, porDefecto }] }. Va aparte para no mezclarse con la definición.
+      responses: { '200': { description: "{ env, categorias, servicios, extras }" } }
     post: { tags: [Servicios], summary: Agrega un servicio al catálogo (rol admin+), responses: { '200': { description: ok } } }
   /api/services/{id}:
     get:
@@ -338,8 +345,22 @@ paths:
     get:
       tags: [Servicios]
       summary: Introspección del WSDL — lista operaciones y campos
-      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
-      responses: { '200': { description: ok } }
+      description: >
+        Lee el contrato (WSDL) del servicio. Cada operación trae sus parámetros (sin las credenciales,
+        que arma Arcanum), `prueba: true` si es la operación de prueba y `noSoportada` con el motivo si
+        el pasaje genérico no la arma. `extras` son los datos de Aduana que el pedido tiene que traer
+        junto a `cuit` y `params` (tipoAgente, rol, aduana, lugarOperativo), con su valor por defecto.
+        El contrato se guarda una hora; si al releerlo ARCA falla, se usa la copia anterior.
+        `actualizar=1` lo relee (como mucho cada 30 segundos por contrato).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: actualizar, in: query, required: false, schema: { type: string, enum: ['1'] } }
+      responses:
+        '200': { description: "{ operaciones: [{ nombre, soapAction, parametros, prueba?, noSoportada? }], extras: [{ campo, porDefecto }] }" }
+        '404': { description: Servicio desconocido }
+        '410': { description: Servicio dado de baja (dice cuál lo reemplaza) }
+        '502': { description: ARCA no entregó el contrato (error HTTP, página de mantenimiento o contrato cortado) }
+        '504': { description: ARCA no entregó el contrato a tiempo }
   /api/services/{id}/verificar:
     get:
       tags: [Servicios]

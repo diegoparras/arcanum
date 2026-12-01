@@ -463,16 +463,20 @@ async function route(req, res, url) {
   // --- Catalogo de servicios ---
   // GET /api/services  -> lista completa con estado de activacion por CUIT (?cuit=)
   if (req.method === 'GET' && url.pathname === '/api/services') {
-    return sendJson(res, 200, { ok: true, env: config.env, categorias: catalog.categorias(), servicios: catalog.list() });
+    // extras: datos de Aduana que el pedido generico de cada servicio tiene que traer (Generador).
+    const servicios = catalog.list();
+    return sendJson(res, 200, { ok: true, env: config.env, categorias: catalog.categorias(), servicios, extras: introspect.extrasPorServicio(servicios) });
   }
   if (req.method === 'GET' && seg[0] === 'api' && seg[1] === 'services' && seg[2] && !seg[3]) {
     const svc = catalog.get(seg[2]);
     if (!svc) throw notFound();
     return sendJson(res, 200, { ok: true, servicio: svc });
   }
-  // GET /api/services/:id/operaciones -> introspeccion del WSDL en vivo
+  // GET /api/services/:id/operaciones[?actualizar=1] -> introspeccion del WSDL en vivo, con los datos
+  // de Aduana que el pedido generico tiene que traer (extras). actualizar=1 relee el contrato.
   if (req.method === 'GET' && seg[0] === 'api' && seg[1] === 'services' && seg[2] && seg[3] === 'operaciones') {
-    return sendJson(res, 200, { ok: true, servicio: seg[2], operaciones: await introspect.operaciones(seg[2]) });
+    const operaciones = await introspect.operaciones(seg[2], { fresco: q.get('actualizar') === '1' });
+    return sendJson(res, 200, { ok: true, servicio: seg[2], operaciones, extras: introspect.extrasDelPedido(catalog.get(seg[2])) });
   }
   // GET /api/services/:id/verificar?cuit=  -> ¿el cert esta asociado a este WS?
   if (req.method === 'GET' && seg[0] === 'api' && seg[1] === 'services' && seg[2] && seg[3] === 'verificar') {

@@ -3,6 +3,36 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.4] - 2026-12-01
+
+### Cambiado
+- Generador: el servicio del explorador y el del "Endpoint" van juntos. Al elegir un servicio en
+  cualquiera de los dos (o un ejemplo armado, como "Último número autorizado"), el otro lo sigue,
+  las operaciones se leen solas y la ruta, el cuerpo y el código (n8n, cURL, JavaScript y Python)
+  se rehacen. "Ver operaciones" pasa a "Volver a leer".
+- Generador: el cuerpo de un servicio de Aduana trae los datos que pide (tipoAgente, rol...) con su
+  valor por defecto, aunque ARCA no entregue el contrato. Sin operación de prueba, el generador toma
+  la primera operación del servicio en vez de dejar "OPERACION".
+- Explorador: marca la operación de prueba y las que el pasaje genérico no arma, con el motivo (sin
+  botón "Usar"). Un servicio dado de baja muestra el motivo y cuál lo reemplaza.
+
+### Corregido
+- Generador: al cambiar de servicio quedaba la lista de operaciones del anterior, y "Usar" cargaba
+  una operación del servicio viejo. Si se cambia rápido, ahora gana siempre el último elegido.
+- Generador: "Usar" dejaba el selector "Endpoint" en blanco.
+- Generador: el cuerpo en Python quedaba con la sangría corrida.
+- Operaciones de un servicio: una página de error o de mantenimiento de ARCA quedaba guardada para
+  siempre como si fuera el contrato ("sin operaciones"). Ahora da un error claro y no se guarda; el
+  contrato se guarda una hora y, si al releerlo ARCA falla, se usa la copia anterior.
+- Operaciones de un servicio: ya no se listan como parámetros las credenciales propias de cada
+  servicio (Aduana y otros), y no se esconde un parámetro real con nombre parecido (como el Cuit a
+  consultar de Reproweb).
+
+### Agregado
+- `GET /api/services` devuelve `extras`: los datos de Aduana que pide el pedido genérico de cada
+  servicio. `GET /api/services/{id}/operaciones` los devuelve también, marca `prueba` y
+  `noSoportada`, y acepta `actualizar=1` para releer el contrato (como mucho cada 30 segundos).
+
 ## [2.8.3] - 2026-12-01
 
 ### Corregido
