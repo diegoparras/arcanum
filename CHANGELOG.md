@@ -3,6 +3,51 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.0] - 2026-11-30
+
+### Agregado
+- **23 servicios nuevos en el catálogo: ahora son 48**, todos los del catálogo oficial de ARCA que
+  tienen manual público. Cada uno sale de su manual (dirección, servicio WSAA, namespace y formato
+  de credenciales) y cita el enlace a ese manual en "Cómo activar":
+  - Consultas: padrón A100 (tablas de parámetros), Reproweb (AGR), Economía del Conocimiento
+    (WSCEC), impuesto al cheque (WSICDB), percepción de IVA a plataformas (WSRGIVA) y deuda de un
+    contribuyente (sud_restricciones).
+  - Facturación: seguros de caución (WSSEG).
+  - Declaraciones y retenciones: estado de una DDJJ presentada y certificado de retención de IVA
+    C2005 (SIRE).
+  - Trabajo: F931 y Mi Argentina.
+  - Agro y otros: caña de azúcar (WSLCA), régimen tabacalero (WSTABACO), certificados CETA de la
+    DNRPA (WSCTA) y juegos de azar (JAZA).
+  - Aduana: PEMA, tablas MARIA, consulta de depositario fiel, tiendas libres, Coraza Electrónica
+    de Seguridad, Grandes Operadores, wEnysa y seguimiento vehicular.
+- **El motor genérico arma las credenciales de cada servicio según el catálogo** (bloque, campos y
+  orden), en lugar de suponer el formato de factura electrónica. Los de Aduana llevan tipo de
+  agente y rol: se mandan en el cuerpo de `POST /api/ws` y, si el manual fija uno solo, van por
+  defecto. wEnysa lleva además aduana y lugar operativo.
+- La pantalla de Servicios avisa "uso restringido" (bancos, organismos, agentes de Aduana), "dado
+  de baja" y lo que el manual de ARCA no deja claro y conviene confirmar.
+
+### Cambiado
+- **WSCTG figura dado de baja**: lo reemplazó la Carta de Porte Electrónica (RG Conjunta
+  5017/2021). Llamarlo responde 410 con el reemplazo.
+- WSLTV se llama Liquidación de Tabaco Verde y manda `<auth>` con `<cuit>`, como dice su manual.
+- Los tres servicios de Aduana que ya estaban (depositario fiel, INV y terminales) mandan las
+  credenciales como piden sus manuales: bloque de autenticación con CUIT, tipo de agente, rol,
+  token y firma (antes iban como en factura electrónica). También se corrigió el nombre del
+  servicio WSAA de WGesINV y wDepMovimientos, y el namespace de dos de ellos.
+
+### Corregido
+- Editar un servicio desde el panel ya no borra lo que el formulario no muestra (formato de
+  credenciales, acción SOAP, operación de prueba) ni vuelve a habilitar uno deshabilitado.
+- Guardar el catálogo valida el formato de credenciales, las operaciones no soportadas y la baja:
+  un dato mal formado responde 400 y no llega a armarse en el XML.
+
+### Sin cambios a propósito
+- La presentación de DDJJ con archivo (operación `upload`) no se arma por el pasaje genérico: viaja
+  como adjunto MTOM. Responde 501 con el motivo; la consulta del estado sí funciona.
+- Quedan afuera sud_contrataciones (su manual publicado es el de otro servicio), la revocación del
+  A.P.E. (sin documentación) y SETIWS-PAGO-API (otra autenticación, solo organismos con convenio).
+
 ## [2.7.0] - 2026-11-30
 
 ### Agregado

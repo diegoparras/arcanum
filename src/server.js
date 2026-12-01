@@ -536,7 +536,8 @@ async function route(req, res, url) {
     if (body.cuit) assertCuitAllowed(principal, body.cuit);
     // Otro entorno que el del sistema, solo admin (B-09): cambiar de entorno exige admin.
     const entornoPedido = body.entorno && ['superadmin', 'admin'].includes(principal.role) ? body.entorno : undefined;
-    const result = await engine.call(seg[2], seg[3], body.params || {}, { cuit: body.cuit, entorno: entornoPedido });
+    // Aduana: tipo de agente, rol, aduana y lugar operativo viajan en la credencial (el motor los valida).
+    const result = await engine.call(seg[2], seg[3], body.params || {}, { cuit: body.cuit, entorno: entornoPedido, ...engine.opcionesDelPedido(body) });
     return sendJson(res, 200, { ok: true, servicio: seg[2], operacion: seg[3], resultado: result });
   }
 

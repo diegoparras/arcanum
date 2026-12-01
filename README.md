@@ -96,8 +96,8 @@ Cada recibido contra ARCA (WSCDC) y su emisor contra la base de apócrifos, en s
 </td>
 <td valign="top">
 
-**Los 25 servicios de ARCA**
-Padrón A5 y A13, facturación, constatación, e-Ventanilla, agro y remitos, desde un catálogo editable en vivo y con guía de activación de cada servicio.
+**Los 48 servicios de ARCA**
+Todo el catálogo oficial con manual público: facturación, padrón, constatación, e-Ventanilla, F931, SIRE, agro, remitos y Aduana, desde un catálogo editable en vivo y con guía de activación de cada servicio.
 
 </td>
 </tr>
@@ -195,9 +195,17 @@ Todos se llaman con el motor genérico (`POST /api/ws/{servicio}/{operación}`).
 | **Padrón A13** | Monotributo | **dedicado** |
 | WSCDC | Constatación de comprobantes | **dedicado** |
 | e-Ventanilla | Comunicaciones del domicilio fiscal electrónico | **dedicado** |
-| WSBFEv1, WSCT, WSFECRED | Bonos fiscales, turismo, factura de crédito MiPyME | genérico |
-| WSCTG, WSLPG, WSLSP, WSLUM, WSLTV | Granos, liquidaciones del agro | genérico |
+| WSBFEv1, WSCT, WSFECRED, WSSEG | Bonos fiscales, turismo, factura de crédito MiPyME, seguros de caución | genérico |
+| Padrón A4, A10 y A100 | Datos del contribuyente y tablas de parámetros del padrón | genérico |
+| WSAPOC, sud_restricciones, WSRGIVA, WSICDB, WSCEC, AGR | Apócrifos, deuda (bancos), percepción de IVA a plataformas, impuesto al cheque, Economía del Conocimiento, Reproweb | genérico |
+| Presentación de DDJJ, SIRE C2005 | Estado de una DDJJ presentada; certificados de retención de IVA | genérico |
+| TRABAJO_F931, Mi Argentina | F931 y vida laboral | genérico |
+| WSLPG, WSLSP, WSLUM, WSLTV, WSLCA, WSTABACO, WSCPE | Granos, hacienda, leche, tabaco, caña, régimen tabacalero, carta de porte | genérico |
 | WSREMCARNE, WSREMHARINA, WSREMAZUCAR | Remitos electrónicos | genérico |
+| WSCTA, JAZA | Certificados CETA de la DNRPA, juegos de azar | genérico |
+| Aduana (11) | PEMA, tablas MARIA, depositario fiel, INV, tiendas libres, precintos, Grandes Operadores, terminales, vehículos, seguimiento | genérico, con tipo de agente y rol |
+
+Cada servicio del catálogo describe cómo arma ARCA sus credenciales, así que el motor genérico manda el formato correcto en todos. Los de uso restringido (bancos, organismos, agentes de Aduana) lo avisan en la pantalla de Servicios. WSCTG figura dado de baja: lo reemplazó la Carta de Porte. Del catálogo oficial quedan afuera tres servicios: sud_contrataciones (su manual publicado es el de otro servicio), la automatización de revocaciones del A.P.E. (sin documentación pública) y SETIWS-PAGO-API (API REST con otra autenticación, solo para organismos con convenio).
 
 </details>
 

@@ -120,6 +120,11 @@ function validateDef(def) {
     if (!u || u.protocol !== 'https:') throw err('activacion.docs tiene que ser un enlace https', 400);
   }
   if (!def.soapNamespace) throw err('Falta soapNamespace', 400);
+  // Formato de credenciales, operaciones no soportadas y baja: los usa el motor (soap/engine.js).
+  require('./soap/engine').validarAuth(def.auth);
+  const esObjeto = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+  if (def.noSoportadas != null && !esObjeto(def.noSoportadas)) throw err('noSoportadas tiene que ser un objeto { operacion: motivo }', 400);
+  if (def.baja != null && !esObjeto(def.baja)) throw err('baja tiene que ser un objeto { desde, reemplazo, motivo }', 400);
   return def;
 }
 

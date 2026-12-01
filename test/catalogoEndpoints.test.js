@@ -11,7 +11,7 @@ const { DEFAULTS } = require('../src/catalog.defaults');
 
 afterEach(() => { delete process.env.ARCANUM_CATALOGO_ENDPOINTS_LIBRES; });
 
-test('los 25 servicios de fabrica pasan la validacion', () => {
+test('los servicios de fabrica pasan la validacion', () => {
   for (const d of DEFAULTS) {
     for (const u of Object.values(d.endpoints)) assert.doesNotThrow(() => catalog.validarEndpoint(u), `${d.id}: ${u}`);
   }

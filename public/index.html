@@ -546,16 +546,19 @@ async function vServicios(){
     ${admin?'<button class="primary" onclick="editarServicio()">Agregar servicio</button>':''}</div>
     <p class="hint">El catálogo se guarda en la base y ${admin?'lo podés editar acá':'lo edita un superadmin'}. Tocá "Cómo activar" para la guía, o "Verificar" para chequear si tu certificado quedó asociado.</p>
     ${cuitOpts?`<div class="row" style="margin:6px 0 4px"><span class="hint">Verificar con el CUIT:</span><select id="verif_cuit" style="max-width:280px">${cuitOpts}</select></div>`:'<p class="hint">Cargá un cliente para poder verificar la asociación.</p>'}`;
-  const orden=['facturacion','consultas','agro','aduana','otros'];
+  const orden=CAT_ORDEN;
   for(const cat of Object.keys(categorias).sort((a,b)=>orden.indexOf(a)-orden.indexOf(b))){
     html+=`<h3>${esc(catNombre(cat))}</h3>`;
     for(const id of categorias[cat]){const s=servicios.find(x=>x.id===id);if(!s)continue;
       const tag=s.rich?'<span class="tag rich">rico</span>':'<span class="tag">genérico</span>';
       const off=s.enabled===false?'<span class="tag no">deshabilitado</span>':'';
+      const baja=s.baja?'<span class="tag no">dado de baja</span>':'';
+      const restr=s.restriccion?'<span class="tag warn">uso restringido</span>':'';
+      const notas=(s.baja?`<div class="hint">${esc(s.baja.motivo||'')}</div>`:'')+(s.restriccion?`<div class="hint">${esc(s.restriccion)}</div>`:'')+(s.aConfirmar?`<div class="hint">A confirmar con ARCA: ${esc(s.aConfirmar)}</div>`:'');
       const pasos=(s.activacion&&s.activacion.pasos||[]).map(p=>'<li>'+p+'</li>').join('');
       const rel=s.activacion&&s.activacion.relacionNombre?`<p class="hint">Servicio a asociar: <span class="rel">${esc(s.activacion.relacionNombre)}</span></p>`:'';
       html+=`<div class="svc"><div class="top">
-        <div><div><strong>${esc(s.nombre)}</strong> ${tag} ${off}</div><div class="hint">${esc(s.descripcion||'')}</div></div>
+        <div><div><strong>${esc(s.nombre)}</strong> ${tag} ${off} ${baja} ${restr}</div><div class="hint">${esc(s.descripcion||'')}</div>${notas}</div>
         <div class="row" style="margin-left:auto">
           <button class="ghost" onclick="verificarServicio(${jsA(s.id)},this)">Verificar</button>
           <button class="ghost" onclick="this.closest('.svc').querySelector('.pasos').classList.toggle('open')">Cómo activar</button>
@@ -579,7 +582,7 @@ async function verificarServicio(id,btn){
   }catch(e){box.innerHTML=`<span class="tag no">error</span> <span class="hint">${esc(e.message)}</span>`;}
 }
 function editarServicio(s){
-  s=s||{endpoints:{}};const e=s.endpoints||{};
+  s=s||{endpoints:{}};const e=s.endpoints||{};window._svcEditado=s;
   modal(`<h3>${s.id?'Editar':'Nuevo'} servicio</h3>
     <label>ID</label><input id="sid" class="mono" value="${esc(s.id||'')}" ${s.id?'disabled':''} placeholder="ws_nuevo">
     <div class="f2"><div><label>Nombre</label><input id="snombre" value="${esc(s.nombre||'')}"></div>
@@ -594,8 +597,11 @@ function editarServicio(s){
     <button onclick="closeModal()">Cancelar</button></div>`);
 }
 async function guardarServicio(existing){
-  const def={id:$('#sid').value,nombre:$('#snombre').value,categoria:$('#scat').value,descripcion:$('#sdesc').value,
-    wsaaService:$('#swsaa').value,soapNamespace:$('#sns').value,endpoints:{homo:$('#seh').value,prod:$('#sep').value}};
+  // Parte de la definicion guardada: el formulario solo cambia lo que muestra (no pierde auth, dummyOp, etc.).
+  const base=existing&&window._svcEditado&&window._svcEditado.id===existing?{...window._svcEditado}:{};
+  delete base.origin; // enabled se conserva: editar no rehabilita un servicio deshabilitado
+  const def={...base,id:$('#sid').value,nombre:$('#snombre').value,categoria:$('#scat').value,descripcion:$('#sdesc').value,
+    wsaaService:$('#swsaa').value,soapNamespace:$('#sns').value,endpoints:{...(base.endpoints||{}),homo:$('#seh').value,prod:$('#sep').value}};
   try{ await api('/api/services'+(existing?'/'+existing:''),{method:existing?'PUT':'POST',body:JSON.stringify(def)});
     toast('Servicio guardado');closeModal();vServicios();}catch(e){toast(e.message,true);}
 }
@@ -1198,7 +1204,8 @@ function mcaToggle(k){MCA.abiertos.has(k)?MCA.abiertos.delete(k):MCA.abiertos.ad
 function mcaToggleTodos(abrir){if(!abrir){MCA.abiertos=new Set();mcAnalisis();return;}
   api(`/api/mis-comprobantes/${MC.cuit}/analisis?${mcFiltros()}`).then(({analisis:a})=>{MCA.abiertos=new Set(a.subtotales.map(g=>g.mes+'|'+g.tipo));mcAnalisis();}).catch(()=>{});}
 /* Las categorías del catálogo se guardan como clave; esto es lo que se muestra. */
-const CATEGORIAS={facturacion:'Facturación',consultas:'Consultas',agro:'Agro y remitos',aduana:'Aduana',otros:'Otros'};
+const CATEGORIAS={facturacion:'Facturación',consultas:'Consultas',declaraciones:'Declaraciones y retenciones',trabajo:'Trabajo y seguridad social',agro:'Agro y remitos',aduana:'Aduana',otros:'Otros'};
+const CAT_ORDEN=Object.keys(CATEGORIAS);
 const catNombre=c=>CATEGORIAS[c]||String(c||'Otros').replace(/^./,x=>x.toUpperCase());
 const NOMBRE_TIPO={1:'Factura A',2:'ND A',3:'NC A',6:'Factura B',7:'ND B',8:'NC B',11:'Factura C',12:'ND C',13:'NC C',51:'Factura M',201:'FCE A',206:'FCE B',211:'FCE C'};
 /* Paginador común a toda tabla (regla de la suite): 10, 25, 50, Todas o un número propio. El
@@ -2101,7 +2108,7 @@ async function vGenerador(){
   try{ services=(await api('/api/services')).servicios; }catch{}
   window._SVCS=services;
   const richOpts=Object.keys(RICH_PRESETS).map(k=>`<option value="r:${k}">${k}</option>`).join('');
-  const orden=['facturacion','consultas','agro','aduana','otros'];
+  const orden=CAT_ORDEN;
   const byCat={}; services.forEach(s=>{ if(s.id==='eventanilla')return; (byCat[s.categoria||'otros']=byCat[s.categoria||'otros']||[]).push(s); });
   let svcGroups=''; for(const cat of Object.keys(byCat).sort((a,b)=>orden.indexOf(a)-orden.indexOf(b))){
     svcGroups+=`<optgroup label="${esc(catNombre(cat))}">`+byCat[cat].map(s=>`<option value="s:${esc(s.id)}">${esc(s.nombre)}</option>`).join('')+'</optgroup>'; }

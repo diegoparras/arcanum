@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Arcanum — Gateway REST para ARCA (ex-AFIP)
-  version: 2.7.0
+  version: 2.8.0
   description: >
     API REST self-hosted que envuelve los Web Services SOAP de ARCA. Firma WSAA
     100% local, token cacheado, multi-cliente y multi-entorno. Pensada para n8n.
@@ -360,8 +360,28 @@ paths:
       parameters:
         - { name: servicio, in: path, required: true, schema: { type: string } }
         - { name: operacion, in: path, required: true, schema: { type: string } }
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { cuit: { type: string }, params: { type: object } } } } } }
-      responses: { '200': { description: respuesta de ARCA parseada } }
+      description: >-
+        Las credenciales se arman según el catálogo de cada servicio. Los servicios de Aduana llevan además
+        tipo de agente y rol (y wEnysa, aduana y lugar operativo): mandalos en el cuerpo; si el manual fija
+        uno solo, el catálogo lo trae por defecto. Responde 410 si ARCA dio de baja el servicio y 501 si la
+        operación no se puede armar por esta vía (por ejemplo, la presentación de DDJJ con adjunto MTOM).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cuit: { type: string }
+                params: { type: object }
+                tipoAgente: { type: string, description: 'Aduana: tipo de agente (OTEN, DESP, PSAD, DEPO, TILI, ISTA...)' }
+                rol: { type: string, description: 'Aduana: rol (EXTE, TILI...)' }
+                aduana: { type: string, description: 'wEnysa: código de aduana de conexión' }
+                lugarOperativo: { type: string, description: 'wEnysa: lugar operativo' }
+      responses:
+        '200': { description: respuesta de ARCA parseada }
+        '410': { description: servicio dado de baja por ARCA }
+        '501': { description: operación que el pasaje genérico no arma }
 
   /api/wsfev1/status:
     get: { tags: [WSFEv1], summary: Estado de WSFEv1 (FEDummy), responses: { '200': { description: ok } } }
