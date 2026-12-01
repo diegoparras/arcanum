@@ -3,6 +3,17 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.8] - 2026-12-01
+
+### Agregado
+- Emitir: campo "Descripción" para decir qué se vende o qué servicio se presta. Sale como línea de
+  detalle en el PDF (en los dos modelos); ARCA no la recibe en WSFEv1. Vacío, el PDF sigue
+  poniendo el concepto genérico ("Productos", "Servicios").
+
+### Corregido
+- Emitir: la Factura C y la Nota de Crédito C sumaban el IVA de la alícuota elegida (100 quedaba en
+  121). Ahora no llevan IVA: la alícuota queda deshabilitada y el importe escrito es el total.
+
 ## [2.8.7] - 2026-12-01
 
 ### Corregido
