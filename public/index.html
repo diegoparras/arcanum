@@ -2213,20 +2213,33 @@ async function cargarOps(actualizar){
     GEN_OPS.set(id,r); // aunque llegue tarde: si se vuelve a este servicio, ya está
     if(turno!==genTurno||!box.isConnected)return; // otro servicio elegido, o el usuario se fue de la vista
   }
-  window._OPS={id,ops:r.operaciones||[]};
+  window._OPS={id,ops:r.operaciones||[],desde:0};
   pintarOps();
   completarGenerador();
 }
+// De a GEN_POR_TANDA operaciones con flechas, para que los bloques de código no queden muy abajo.
+// La última tanda también trae 5 (termina en la última): la altura no cambia al moverse.
+const GEN_POR_TANDA=5;
+const I_OPS_ARR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+const I_OPS_ABA='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+function moverOps(dir){
+  const o=window._OPS; if(!o)return;
+  o.desde=Math.max(0,Math.min(o.desde+dir*GEN_POR_TANDA,o.ops.length-GEN_POR_TANDA));
+  pintarOps();
+}
 function pintarOps(){
-  const ops=window._OPS.ops;
-  $('#g_ops').innerHTML=ops.length?ops.map((o,i)=>{
+  const {ops,desde}=window._OPS, n=ops.length, hasta=Math.min(desde+GEN_POR_TANDA,n);
+  const nav=n>GEN_POR_TANDA?`<div class="paginador" style="margin-top:6px"><span class="pag-info">${desde+1}–${hasta} de ${n}</span>`
+    +`<nav class="pag-nav" aria-label="Operaciones"><button type="button" class="ghost" aria-label="Operaciones anteriores" ${desde<=0?'disabled':''} onclick="moverOps(-1)">${I_OPS_ARR}</button>`
+    +`<button type="button" class="ghost" aria-label="Operaciones siguientes" ${hasta>=n?'disabled':''} onclick="moverOps(1)">${I_OPS_ABA}</button></nav></div>`:'';
+  $('#g_ops').innerHTML=n?ops.slice(desde,hasta).map((o,k)=>{const i=desde+k;
     const campos=o.parametros&&o.parametros.length?' <span class="hint">('+esc(o.parametros.map(p=>p.nombre).join(', '))+')</span>':'';
     const marca=o.prueba?' <span class="tag">operación de prueba</span>':'';
     const accion=o.noSoportada
       ?`<span class="hint" style="margin-left:auto;max-width:55%;text-align:right">No se arma por acá: ${esc(o.noSoportada)}</span>`
       :`<button class="ghost" style="margin-left:auto" onclick="usarOp(${i})">Usar</button>`;
     return `<div class="row" style="border-top:1px solid var(--line);padding:7px 0"><div><span class="mono">${esc(o.nombre)}</span>${campos}${marca}</div>${accion}</div>`;
-  }).join(''):'<span class="hint">El contrato no trae operaciones legibles.</span>';
+  }).join('')+nav:'<span class="hint">El contrato no trae operaciones legibles.</span>';
 }
 // Cuerpo del pasaje genérico: cuit, los datos de Aduana que pide el servicio y los parámetros.
 function cuerpoGenerico(params,extras){const b={cuit:'20111111112'};(extras||[]).forEach(x=>{b[x.campo]=x.porDefecto||'';});b.params=params;return b;}

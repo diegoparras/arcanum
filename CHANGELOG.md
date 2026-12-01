@@ -3,6 +3,13 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.5] - 2026-12-01
+
+### Cambiado
+- Generador: el explorador muestra las operaciones de a 5, con el rango ("6–10 de 23") y flechas
+  para subir y bajar. Así los bloques de código quedan a la vista sin bajar tanto. La última tanda
+  también trae 5, para que la pantalla no salte; al cambiar de servicio vuelve a la primera.
+
 ## [2.8.4] - 2026-12-01
 
 ### Cambiado

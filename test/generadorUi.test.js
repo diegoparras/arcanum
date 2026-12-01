@@ -321,3 +321,50 @@ test('un servicio dado de baja dice cuál lo reemplaza', async () => {
   await cambiarExplorador(ui, $, 'wsctg');
   assert.match($('#g_ops').innerHTML, /Usá wscpe/);
 });
+
+// --- De a 5 operaciones, con flechas -----------------------------------------------------------
+const MUCHAS = { operaciones: Array.from({ length: 12 }, (_, i) => ({ nombre: `Op${String(i + 1).padStart(2, '0')}`, parametros: [] })), extras: [] };
+const conMuchas = (url) => (url === '/api/services/wsfexv1/operaciones' ? { ok: true, ...MUCHAS } : apiNormal(url));
+const visibles = (html) => [...html.matchAll(/>(Op\d\d)</g)].map((m) => m[1]);
+
+test('el explorador muestra 5 operaciones a la vez, con el rango y flechas para moverse', async () => {
+  const { ui, $ } = cargarUi(conMuchas);
+  await ui.vGenerador(); await esperar();
+  await cambiarExplorador(ui, $, 'wsfexv1');
+  let html = $('#g_ops').innerHTML;
+  assert.deepStrictEqual(visibles(html), ['Op01', 'Op02', 'Op03', 'Op04', 'Op05']);
+  assert.match(html, /1–5 de 12/);
+  assert.match(html, /aria-label="Operaciones anteriores" disabled/);
+  ui.moverOps(1);
+  html = $('#g_ops').innerHTML;
+  assert.deepStrictEqual(visibles(html), ['Op06', 'Op07', 'Op08', 'Op09', 'Op10']);
+  assert.match(html, /6–10 de 12/);
+  ui.moverOps(1);
+  html = $('#g_ops').innerHTML;
+  assert.deepStrictEqual(visibles(html), ['Op08', 'Op09', 'Op10', 'Op11', 'Op12'], 'la última tanda también trae 5: el código no salta');
+  assert.match(html, /8–12 de 12/);
+  assert.match(html, /aria-label="Operaciones siguientes" disabled/);
+  ui.moverOps(-1); ui.moverOps(-1); ui.moverOps(-1);
+  assert.deepStrictEqual(visibles($('#g_ops').innerHTML), ['Op01', 'Op02', 'Op03', 'Op04', 'Op05']);
+});
+
+test('"Usar" en otra tanda carga la operación correcta', async () => {
+  const { ui, $ } = cargarUi(conMuchas);
+  await ui.vGenerador(); await esperar();
+  await cambiarExplorador(ui, $, 'wsfexv1');
+  ui.moverOps(1);
+  const m = $('#g_ops').innerHTML.match(/usarOp\((\d+)\)/);
+  ui.usarOp(Number(m[1]));
+  assert.strictEqual($('#g_path').value, '/api/ws/wsfexv1/Op06');
+});
+
+test('al cambiar de servicio vuelve a la primera tanda; con 5 o menos no hay flechas', async () => {
+  const { ui, $ } = cargarUi(conMuchas);
+  await ui.vGenerador(); await esperar();
+  await cambiarExplorador(ui, $, 'wsfexv1');
+  ui.moverOps(1);
+  await cambiarExplorador(ui, $, 'wscpe');
+  assert.doesNotMatch($('#g_ops').innerHTML, /Operaciones siguientes/);
+  await cambiarExplorador(ui, $, 'wsfexv1');
+  assert.match($('#g_ops').innerHTML, /1–5 de 12/);
+});
