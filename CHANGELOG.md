@@ -3,6 +3,15 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.1] - 2026-11-30
+
+### Cambiado
+- Servicios: cada categoría se pliega tocando su título, con la cantidad de servicios al lado,
+  y "Plegar todo" / "Desplegar todo". Cuáles quedan plegadas se recuerda en el navegador.
+- Servicios: los botones Verificar, Cómo activar y Editar quedan siempre en una fila, arriba a la
+  derecha de cada tarjeta, a la misma altura en todas (antes se partían en dos renglones según el
+  largo del texto). En el celular pasan abajo del texto.
+
 ## [2.8.0] - 2026-11-30
 
 ### Agregado

@@ -161,7 +161,18 @@
   .tag{font-family:var(--mono);font-size:11px;padding:2px 7px;border-radius:999px;background:var(--chip);color:var(--accent-ink)}
   .tag.rich,.tag.ok{background:var(--chip);color:var(--ok)} .tag.no{background:var(--chip);color:var(--bad)} .tag.warn{background:var(--chip);color:var(--warn)}
   .svc{border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px;background:var(--panel)}
-  .svc .top{display:flex;align-items:center;gap:10px}
+  .svc .top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:6px 16px}
+  .svc .svc-tit{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .svc .svc-acc{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end}
+  .svc .svc-acc button{white-space:nowrap}
+  .svc .svc-nota{margin-top:4px}
+  /* Servicios: cada categoria se pliega tocando su titulo (se recuerda en el navegador). */
+  .svc-cat-cab{margin:22px 0 10px}
+  .svc-cat-btn{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;padding:4px 0;cursor:pointer;font:inherit;font-weight:600;color:inherit;text-align:left}
+  .svc-cat-btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:var(--muted)}
+  .svc-cat-btn .svc-cuenta{font-family:var(--mono);font-size:12px;font-weight:400;color:var(--muted)}
+  .svc-cat.plegada .svc-lista{display:none}
+  @media(max-width:760px){.svc .top{grid-template-columns:minmax(0,1fr)} .svc .svc-acc{justify-content:flex-start;flex-wrap:wrap}}
   .pasos{margin-top:12px;border-top:1px dashed var(--line);padding-top:12px;display:none}
   .pasos.open{display:block}.pasos ol{margin:0;padding-left:20px}.pasos li{margin:5px 0}
   .rel{font-family:var(--mono);background:var(--chip);padding:2px 6px;border-radius:6px}
@@ -545,21 +556,23 @@ async function vServicios(){
     <a href="https://www.afip.gob.ar/ws/documentacion/catalogo.asp" target="_blank" rel="noopener" style="margin-left:auto"><button class="ghost"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>Catálogo oficial de ARCA</button></a>
     ${admin?'<button class="primary" onclick="editarServicio()">Agregar servicio</button>':''}</div>
     <p class="hint">El catálogo se guarda en la base y ${admin?'lo podés editar acá':'lo edita un superadmin'}. Tocá "Cómo activar" para la guía, o "Verificar" para chequear si tu certificado quedó asociado.</p>
-    ${cuitOpts?`<div class="row" style="margin:6px 0 4px"><span class="hint">Verificar con el CUIT:</span><select id="verif_cuit" style="max-width:280px">${cuitOpts}</select></div>`:'<p class="hint">Cargá un cliente para poder verificar la asociación.</p>'}`;
-  const orden=CAT_ORDEN;
+    <div class="row" style="margin:6px 0 4px">${cuitOpts?`<span class="hint">Verificar con el CUIT:</span><select id="verif_cuit" style="max-width:280px">${cuitOpts}</select>`:'<span class="hint">Cargá un cliente para poder verificar la asociación.</span>'}
+      <span style="margin-left:auto"></span><button class="ghost" onclick="svcPlegarTodo(false)">Desplegar todo</button><button class="ghost" onclick="svcPlegarTodo(true)">Plegar todo</button></div>`;
+  const orden=CAT_ORDEN;const cerradas=svcPlegadas();
   for(const cat of Object.keys(categorias).sort((a,b)=>orden.indexOf(a)-orden.indexOf(b))){
-    html+=`<h3>${esc(catNombre(cat))}</h3>`;
+    const pl=cerradas.has(cat),n=categorias[cat].length;
+    html+=`<section class="svc-cat${pl?' plegada':''}" data-cat="${esc(cat)}"><h3 class="svc-cat-cab"><button type="button" class="svc-cat-btn" aria-expanded="${!pl}" aria-label="${esc(catNombre(cat))}, ${n} servicio${n===1?'':'s'}" title="Plegar o desplegar" onclick="svcPlegar(this.closest('.svc-cat'))">${pl?I_CHEV_R:I_CHEV_D}<span>${esc(catNombre(cat))}</span><span class="svc-cuenta">${n}</span></button></h3><div class="svc-lista">`;
     for(const id of categorias[cat]){const s=servicios.find(x=>x.id===id);if(!s)continue;
       const tag=s.rich?'<span class="tag rich">rico</span>':'<span class="tag">genérico</span>';
       const off=s.enabled===false?'<span class="tag no">deshabilitado</span>':'';
       const baja=s.baja?'<span class="tag no">dado de baja</span>':'';
       const restr=s.restriccion?'<span class="tag warn">uso restringido</span>':'';
-      const notas=(s.baja?`<div class="hint">${esc(s.baja.motivo||'')}</div>`:'')+(s.restriccion?`<div class="hint">${esc(s.restriccion)}</div>`:'')+(s.aConfirmar?`<div class="hint">A confirmar con ARCA: ${esc(s.aConfirmar)}</div>`:'');
+      const notas=(s.baja?`<div class="hint svc-nota">${esc(s.baja.motivo||'')}</div>`:'')+(s.restriccion?`<div class="hint svc-nota">${esc(s.restriccion)}</div>`:'')+(s.aConfirmar?`<div class="hint svc-nota">A confirmar con ARCA: ${esc(s.aConfirmar)}</div>`:'');
       const pasos=(s.activacion&&s.activacion.pasos||[]).map(p=>'<li>'+p+'</li>').join('');
       const rel=s.activacion&&s.activacion.relacionNombre?`<p class="hint">Servicio a asociar: <span class="rel">${esc(s.activacion.relacionNombre)}</span></p>`:'';
       html+=`<div class="svc"><div class="top">
-        <div><div><strong>${esc(s.nombre)}</strong> ${tag} ${off} ${baja} ${restr}</div><div class="hint">${esc(s.descripcion||'')}</div>${notas}</div>
-        <div class="row" style="margin-left:auto">
+        <div><div class="svc-tit"><strong>${esc(s.nombre)}</strong>${tag}${off}${baja}${restr}</div><div class="hint">${esc(s.descripcion||'')}</div>${notas}</div>
+        <div class="svc-acc">
           <button class="ghost" onclick="verificarServicio(${jsA(s.id)},this)">Verificar</button>
           <button class="ghost" onclick="this.closest('.svc').querySelector('.pasos').classList.toggle('open')">Cómo activar</button>
           ${admin?`<button class="ghost" onclick="editarServicio(${esc(JSON.stringify(s))})">Editar</button>`:''}
@@ -568,9 +581,20 @@ async function vServicios(){
         <div class="pasos">${rel}<ol>${pasos}</ol>
           <p class="hint"><a target="_blank" href="https://serviciosweb.afip.gob.ar/clavefiscal/adminrel/main.aspx">Abrir Administrador de Relaciones</a>
           ${s.activacion&&/^https:\/\//i.test(s.activacion.docs||'')?` · <a target="_blank" rel="noopener" href="${esc(s.activacion.docs)}">documentación</a>`:''}</p></div></div>`;}
+    html+='</div></section>';
   }
   v.innerHTML=html;
 }
+/* Servicios: categorias plegables. Cuales estan cerradas se guarda en este navegador. */
+function svcPlegadas(){try{return new Set(JSON.parse(localStorage.getItem('arcanum.svcPlegadas')||'[]'));}catch{return new Set();}}
+function svcPlegar(sec,plegar){
+  if(!sec)return;const pl=plegar==null?!sec.classList.contains('plegada'):plegar;
+  sec.classList.toggle('plegada',pl);const b=sec.querySelector('.svc-cat-btn');
+  if(b){b.setAttribute('aria-expanded',String(!pl));const ic=b.querySelector('svg');if(ic)ic.outerHTML=pl?I_CHEV_R:I_CHEV_D;}
+  const set=svcPlegadas();pl?set.add(sec.dataset.cat):set.delete(sec.dataset.cat);
+  try{localStorage.setItem('arcanum.svcPlegadas',JSON.stringify([...set]));}catch{}
+}
+function svcPlegarTodo(plegar){document.querySelectorAll('#view .svc-cat').forEach(sec=>svcPlegar(sec,plegar));}
 async function verificarServicio(id,btn){
   const sel=$('#verif_cuit');const cuit=sel&&sel.value;
   if(!cuit){toast('Cargá un cliente primero',true);return;}
