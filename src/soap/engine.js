@@ -113,6 +113,8 @@ function armarPedido(svc, operation, params = {}, cred = {}) {
   else if (elem.endsWith('Req')) principal = `${elem.slice(0, -3)}Resp`;
   const respuestas = [...new Set([principal, `${operation}Response`])];
   const salida = (inner) => ({ inner, soapAction, soap12, respuestas });
+  // Dummy sin cuerpo (WSCPE): el servicio lo reconoce solo por el SOAPAction.
+  if (isDummy && svc.dummySinCuerpo === true) return salida('');
 
   if (auth) {
     // Hijos calificados (namespace por defecto: .asmx y familia) o sin prefijo (JAX-WS: el

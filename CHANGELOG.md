@@ -3,6 +3,28 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.3] - 2026-12-01
+
+### Corregido
+- Catálogo cotejado contra el contrato (WSDL) que publica ARCA para cada servicio. Donde el manual
+  y el contrato no coincidían, ahora manda el contrato, que es lo que valida el servidor de ARCA:
+  - Carta de Porte (WSCPE): apuntaba a un servidor que no es el de ARCA y usaba otro formato. Ahora
+    va a cpea-ws.afip.gob.ar con su formato real (pedidos ConsultarUltNroOrdenReq y similares, con
+    `<auth>`) y su operación de prueba.
+  - Reproweb (AGR): ruta de producción, operación de prueba `dummy` y bloque de credenciales `Auth`.
+  - Presentación de DDJJ, tiendas libres, deuda de un contribuyente y otros diez servicios: el
+    namespace tenía otra mayúscula u otro dominio que el del contrato, y ARCA rechazaba el pedido.
+  - Tablas de referencia MARIA y Grandes Operadores: bloque de credenciales con el nombre y el
+    orden del contrato.
+  - Deuda de un contribuyente (sud_restricciones): ahora tiene operación de prueba.
+- Estado de ARCA: cuando no se puede conectar, el motivo dice la causa real (por ejemplo,
+  "fetch failed (ECONNRESET)") y no solo "fetch failed".
+
+### Cambiado
+- Seguimiento vehicular (WSSV) figura en producción como "no se puede chequear", con el motivo:
+  el servidor de producción de ARCA corta la conexión a quien no es prestador habilitado. En
+  homologación se chequea como siempre.
+
 ## [2.8.2] - 2026-11-30
 
 ### Cambiado

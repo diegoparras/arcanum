@@ -31,6 +31,14 @@ const estadoPrevio = new Map(); // servicio -> ok del ultimo chequeo (para regis
 const ultimoContrato = new Map(); // servicio -> ms del ultimo chequeo por contrato
 const CADA_CONTRATO_MS = 30 * 60 * 1000; // el WSDL se pide cada 30 min, no en cada vuelta
 
+/**
+ * Servicios que chequea el monitor: habilitados, vigentes y sin "sinMonitor" en ese entorno (los que
+ * ARCA no deja alcanzar desde afuera; el panel los muestra con el motivo, sin contarlos como caidos).
+ */
+function serviciosAMonitorear(lista, entorno) {
+  return lista.filter((s) => s.enabled !== false && !s.baja && !catalog.motivoSinMonitor(s, entorno));
+}
+
 /** Una linea en el registro solo cuando un servicio cae o vuelve (no en cada chequeo). */
 function avisarCambioDeEstado(previo, id, ok, detalle, log = console.warn) {
   const antes = previo.get(id);
@@ -57,6 +65,7 @@ async function chequearContrato(svc, entorno, fetchFn) {
     if (!/<(\w+:)?definitions[\s>]/.test(txt)) throw new Error('La respuesta no es un WSDL (puede ser una página de mantenimiento)');
   } catch (e) {
     if (e.name === 'AbortError') throw new Error('Sin respuesta del contrato (WSDL) a tiempo');
+    if (e.cause) throw new Error(require('./soap/tlsArca').causaDeFallo(e));
     throw e;
   } finally {
     clearTimeout(t);
@@ -78,7 +87,7 @@ async function monitor() {
   db.query('DELETE FROM suite_auditoria WHERE ts < now() - make_interval(days => $1)', [dias]).catch(() => {});
   // Todos los servicios habilitados y vigentes: con su operacion de prueba si la tienen; si no,
   // pidiendo el contrato (WSDL), cada 30 minutos.
-  const servicios = catalog.list().filter((s) => s.enabled !== false && !s.baja);
+  const servicios = serviciosAMonitorear(catalog.list(), config.env);
   for (const s of servicios) {
     if (!s.dummyOp) {
       const ult = ultimoContrato.get(s.id);
@@ -410,4 +419,4 @@ function stop() {
   timers.forEach(clearInterval);
 }
 
-module.exports = { start, stop, monitor, avisarCambioDeEstado, chequearContrato, avisarVencimientos, revisarVentanilla, sincronizarMisComprobantes, procesarCola, caeaPedirYAvisar, caeaInformar, sincronizarEmitidos, backupDiario, sinSolapar, tocaDiaria, rangoDiario, horaMcDiaria, minutoDelCuit, horarioMc, tocaCuit };
+module.exports = { start, stop, monitor, avisarCambioDeEstado, chequearContrato, serviciosAMonitorear, avisarVencimientos, revisarVentanilla, sincronizarMisComprobantes, procesarCola, caeaPedirYAvisar, caeaInformar, sincronizarEmitidos, backupDiario, sinSolapar, tocaDiaria, rangoDiario, horaMcDiaria, minutoDelCuit, horarioMc, tocaCuit };

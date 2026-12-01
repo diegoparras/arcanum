@@ -69,13 +69,14 @@ async function resumen({ cuits = null } = {}) {
   const ultimo = new Map(estado.rows.map((r) => [r.service, r]));
   const peso = (a) => (a.ok === false ? 0 : a.ok === true ? 1 : a.chequeo === 'baja' ? 3 : 2);
   const arca = catalog.list().filter((s) => s.enabled !== false).map((s) => {
-    const r = s.baja ? null : ultimo.get(s.id);
+    const sin = s.baja ? null : catalog.motivoSinMonitor(s, env);
+    const r = s.baja || sin ? null : ultimo.get(s.id);
     return {
       servicio: s.id,
       nombre: s.nombre || s.id,
-      chequeo: s.baja ? 'baja' : s.dummyOp ? 'prueba' : 'contrato',
+      chequeo: s.baja ? 'baja' : sin ? 'sin-chequeo' : s.dummyOp ? 'prueba' : 'contrato',
       ok: r ? r.ok : null,
-      motivo: r && !r.ok ? (r.detail || null) : null,
+      motivo: sin || (r && !r.ok ? (r.detail || null) : null),
       latencia: r ? r.latency_ms : null,
       uptime24h: r ? uptimeMap[s.id]?.uptime ?? null : null,
       ultimoChequeo: r ? r.checked_at : null,

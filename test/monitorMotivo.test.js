@@ -82,3 +82,40 @@ test('chequeo por contrato: pide el WSDL sin credenciales y da OK solo si llega 
   await assert.rejects(chequearContrato({ endpoints: { homo: 'https://x.afip.gov.ar/a' } }, 'homo', fetchFalso({ ok: true, status: 200, text: async () => '<html>mantenimiento</html>' })), /no es un WSDL/);
   await assert.rejects(chequearContrato({ endpoints: { homo: 'https://evil.example.com/a' } }, 'homo', fetchFalso(wsdl)), /ARCA/);
 });
+
+test('chequeo por contrato: si la conexión falla, el motivo dice la causa real, no solo "fetch failed"', async () => {
+  const { chequearContrato } = require('../src/daemon');
+  const fallo = async () => { throw new Error('fetch failed', { cause: { code: 'ECONNRESET' } }); };
+  await assert.rejects(chequearContrato({ endpoints: { homo: 'https://x.afip.gov.ar/a' } }, 'homo', fallo), /fetch failed \(ECONNRESET\)/);
+});
+
+test('el monitor no chequea los servicios con sinMonitor en su entorno, ni los apagados ni los dados de baja', () => {
+  const { serviciosAMonitorear } = require('../src/daemon');
+  const lista = [
+    { id: 'a' }, { id: 'b', enabled: false }, { id: 'c', baja: { reemplazo: 'a' } }, { id: 'd', sinMonitor: { prod: 'no acepta conexiones de afuera' } },
+  ];
+  assert.deepStrictEqual(serviciosAMonitorear(lista, 'prod').map((s) => s.id), ['a']);
+  assert.deepStrictEqual(serviciosAMonitorear(lista, 'homo').map((s) => s.id), ['a', 'd']);
+});
+
+test('el panel muestra los servicios sin chequeo con el motivo, sin contarlos como caídos', async () => {
+  const db = require('../src/db');
+  const catalog = require('../src/catalog');
+  const metrics = require('../src/services/metrics');
+  const { config } = require('../src/config');
+  const q = db.query; const list = catalog.list; const env = config.env;
+  db.query = dbFalsa([{ service: 'wssv', ok: false, latency_ms: 800, checked_at: new Date(), detail: 'viejo' }]);
+  catalog.list = () => [{ id: 'wssv', nombre: 'WSSV', dummyOp: 'dummy', sinMonitor: { prod: 'Producción solo acepta prestadores habilitados.' } }];
+  try {
+    config.setEnv('prod');
+    const [a] = (await metrics.resumen()).arca;
+    assert.strictEqual(a.chequeo, 'sin-chequeo');
+    assert.strictEqual(a.ok, null);
+    assert.strictEqual(a.motivo, 'Producción solo acepta prestadores habilitados.');
+    assert.doesNotMatch(await metrics.prometheus(), /servicio="wssv"/);
+    config.setEnv('homo');
+    const [h] = (await metrics.resumen()).arca;
+    assert.strictEqual(h.chequeo, 'prueba');
+    assert.strictEqual(h.ok, false);
+  } finally { db.query = q; catalog.list = list; config.setEnv(env); }
+});

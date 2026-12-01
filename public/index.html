@@ -458,10 +458,10 @@ async function vPanel(){
    <h2>Estado de ARCA</h2><div class="card"><p class="hint" style="margin:0 0 10px">Todos los servicios del catálogo. "Operación de prueba" llama al servicio sin credenciales cada 5 minutos; "contrato" pide su WSDL cada 30 minutos y confirma que responde, no que los datos del catálogo estén bien. Los caídos van primero, con lo que contestó ARCA.</p><div id="estado_arca"></div></div>`;
   pintarEstadoArca();
 }
-const CHEQUEO_ARCA={prueba:'operación de prueba',contrato:'contrato (WSDL)',baja:'—'};
+const CHEQUEO_ARCA={prueba:'operación de prueba',contrato:'contrato (WSDL)',baja:'—','sin-chequeo':'—'};
 function pintarEstadoArca(){
   pagTabla('estado_arca','estado_arca',window._estadoArca||[],'<th>Servicio</th><th>Estado</th><th>Chequeo</th><th>Uptime 24h</th><th>Latencia</th>',a=>{
-    const est=a.chequeo==='baja'?'<span class="dot idle"></span>dado de baja':a.ok===true?'<span class="dot ok"></span>OK':a.ok===false?'<span class="dot bad"></span>caído':'<span class="dot idle"></span><span class="hint">sin chequeo todavía</span>';
+    const est=a.chequeo==='baja'?'<span class="dot idle"></span>dado de baja':a.chequeo==='sin-chequeo'?'<span class="dot idle"></span>no se puede chequear':a.ok===true?'<span class="dot ok"></span>OK':a.ok===false?'<span class="dot bad"></span>caído':'<span class="dot idle"></span><span class="hint">sin chequeo todavía</span>';
     return `<tr><td>${esc(a.nombre||a.servicio)}<div class="hint mono">${esc(a.servicio)}</div></td>
       <td>${est}${a.motivo?`<div class="hint">${esc(a.motivo)}</div>`:''}</td>
       <td class="hint">${esc(CHEQUEO_ARCA[a.chequeo]||'')}</td>

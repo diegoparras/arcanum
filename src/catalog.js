@@ -106,6 +106,12 @@ function validarEndpoint(raw) {
 }
 
 // --- API de escritura (solo superadmin por sesión; el router valida el rol) ---
+/** Motivo por el que el monitor no chequea un servicio en ese entorno (null: se chequea). */
+function motivoSinMonitor(s, entorno) {
+  const v = s && s.sinMonitor;
+  return v && typeof v === 'object' && typeof v[entorno] === 'string' ? v[entorno] : null;
+}
+
 function validateDef(def) {
   if (!def || typeof def !== 'object') throw err('Definición inválida', 400);
   if (!def.id || !/^[a-z0-9_]+$/.test(def.id)) throw err('id inválido (use minúsculas, números y guion bajo)', 400);
@@ -125,6 +131,12 @@ function validateDef(def) {
   const esObjeto = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
   if (def.noSoportadas != null && !esObjeto(def.noSoportadas)) throw err('noSoportadas tiene que ser un objeto { operacion: motivo }', 400);
   if (def.baja != null && !esObjeto(def.baja)) throw err('baja tiene que ser un objeto { desde, reemplazo, motivo }', 400);
+  if (def.sinMonitor != null) {
+    const v = def.sinMonitor;
+    const okSin = esObjeto(v) && Object.entries(v).every(([k, m]) => (k === 'homo' || k === 'prod') && typeof m === 'string');
+    if (!okSin) throw err('sinMonitor tiene que ser un objeto { homo?, prod? } con el motivo de cada entorno', 400);
+  }
+  if (def.dummySinCuerpo != null && typeof def.dummySinCuerpo !== 'boolean') throw err('dummySinCuerpo tiene que ser true o false', 400);
   return def;
 }
 
@@ -191,6 +203,7 @@ module.exports = {
   endpoint,
   validarEndpoint,
   validateDef,
+  motivoSinMonitor,
   categorias,
   upsert,
   setEnabled,
