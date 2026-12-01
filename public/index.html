@@ -2165,7 +2165,7 @@ async function vGenerador(){
   const opts=`<optgroup label="Comunes (con ejemplo)">${richOpts}</optgroup>${genOpcionesSvc('s:')}`;
   v.innerHTML=`<h2>Generador de código</h2>
    <p class="hint">Elegí el endpoint, completá los datos y copiá el nodo de n8n listo para pegar, o el snippet en tu lenguaje.</p>
-   <div class="card" style="max-width:780px">
+   <div class="card">
      <div class="f2"><div><label>Base URL <span class="hint">(para n8n en Docker: http://arcanum:8094)</span></label><input id="g_base" value="${esc(location.origin)}"></div>
      <div><label>API key (X-API-Key)</label><input id="g_key" value="TU_API_KEY" class="mono"></div></div>
      <label>Endpoint</label><select id="g_preset">${opts}</select>
@@ -2173,13 +2173,13 @@ async function vGenerador(){
      <div><label>Ruta</label><input id="g_path" class="mono"></div></div>
      <label>Body (JSON) <span class="hint">— solo para POST</span></label><textarea id="g_body" class="mono"></textarea>
    </div>
-   <div class="card" style="max-width:780px;margin-top:14px">
+   <div class="card" style="margin-top:14px">
      <strong>Explorar operaciones de un servicio</strong>
      <p class="hint">Lee el contrato (WSDL) del servicio y lista sus operaciones con sus campos. Va junto con el endpoint: elegí un servicio acá o allá y el código se rehace. Tocá "Usar" para cargar una operación.</p>
      <div class="row"><select id="g_svc" aria-label="Servicio a explorar" style="max-width:360px">${genOpcionesSvc('')}</select><button class="ghost" onclick="cargarOps(true)">Volver a leer</button></div>
      <div id="g_ops" style="margin-top:10px" aria-live="polite"></div>
    </div>
-   <div id="g_out" style="margin-top:16px"></div>`;
+   <div id="g_out" style="margin-top:14px"></div>`;
   $('#g_preset').onchange=()=>{applyPreset();const val=$('#g_preset').value;
     const id=val.indexOf('s:')===0?val.slice(2):val.indexOf('r:')===0?RICH_SVC[val.slice(2)]:null;
     if(id&&id!==$('#g_svc').value)return elegirServicio(id,'endpoint');};
@@ -2281,7 +2281,7 @@ function genAll(){
     ['cURL',inv?'(JSON del body inválido)':genCurl(m,url,key,body)],
     ['JavaScript (fetch)',inv?'(JSON del body inválido)':genJS(m,url,key,body)],
     ['Python (requests)',inv?'(JSON del body inválido)':genPy(m,url,key,body)]];
-  $('#g_out').innerHTML=blocks.map((b,i)=>`<div class="card" style="margin-bottom:12px"><div class="row"><strong>${b[0]}</strong><button class="ghost" style="margin-left:auto" onclick="copyBlock(${i})">Copiar</button></div><pre id="gb${i}">${esc(b[1])}</pre></div>`).join('');
+  $('#g_out').innerHTML=blocks.map((b,i)=>`<div class="card" style="margin-bottom:14px"><div class="row"><strong>${b[0]}</strong><button class="ghost" style="margin-left:auto" onclick="copyBlock(${i})">Copiar</button></div><pre id="gb${i}">${esc(b[1])}</pre></div>`).join('');
 }
 // Escape HTML completo (texto y valores de atributo). Todo dato que venga de la API pasa por aca.
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}

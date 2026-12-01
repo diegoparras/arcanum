@@ -3,6 +3,12 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.6] - 2026-12-01
+
+### Cambiado
+- Generador: todas las tarjetas (datos del pedido, explorador y bloques de código) tienen el mismo
+  ancho y la misma separación entre sí.
+
 ## [2.8.5] - 2026-12-01
 
 ### Cambiado

@@ -368,3 +368,11 @@ test('al cambiar de servicio vuelve a la primera tanda; con 5 o menos no hay fle
   await cambiarExplorador(ui, $, 'wsfexv1');
   assert.match($('#g_ops').innerHTML, /1–5 de 12/);
 });
+
+test('todas las tarjetas del generador tienen el mismo ancho (ninguna con un tope propio)', async () => {
+  const { ui, $ } = cargarUi(apiNormal);
+  await ui.vGenerador(); await esperar();
+  const tarjetas = [...$('#view').innerHTML.matchAll(/<div class="card"[^>]*>/g)].map((m) => m[0]);
+  assert.ok(tarjetas.length >= 2);
+  for (const t of tarjetas) assert.doesNotMatch(t, /max-width/, t);
+});
