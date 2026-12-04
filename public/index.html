@@ -155,6 +155,7 @@
   /* La flecha del desplegable (escriba-ui.css) va a 11px del borde: el texto no puede llegar hasta ahi. */
   select{padding-right:32px}
   textarea{font-family:var(--mono);font-size:12px;min-height:120px}
+  .btn-archivo{display:inline-flex;align-items:center;margin:0;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:7px 13px;font-size:14px;color:var(--ink);background:var(--panel)}
   textarea.texto{font-family:var(--sans);font-size:14px;min-height:0;resize:vertical}
   label{font-size:12px;color:var(--muted);display:block;margin:10px 0 4px}
   .f2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -1923,11 +1924,20 @@ async function nuevoLote(){
     <div class="f2"><div><label>Emisor (CUIT)</label><select id="lt_cuit">${opts}</select></div>
     <div><label>Perfil</label><select id="lt_perfil"><option value="pyme">PyME</option><option value="asociacion">Asociación (delegado)</option></select></div></div>
     <label>Nombre del lote</label><input id="lt_nombre" placeholder="Honorarios junio 2026">
-    <label>Items (CSV) <span class="hint">cabecera: nombre,cuit,email,tipoComprobante,puntoVenta,importeNeto,importeIva,importeTotal,periodo</span></label>
-    <textarea id="lt_csv" rows="6" class="mono" placeholder="nombre,cuit,email,tipoComprobante,puntoVenta,importeNeto,importeIva,importeTotal,periodo
-Dr. Perez,20111111112,perez@mail.com,11,1,,,12100,Jun-2026
-Dra. Gomez,27222222223,gomez@mail.com,11,1,,,8500,Jun-2026"></textarea>
+    <label>Items (CSV)</label>
+    <p class="hint" style="margin:0 0 8px">Bajá la plantilla, completala en Excel (una fila por comprobante) y cargala. Columnas: nombre, cuit, docTipo, docNro, condicionIva, email, tipoComprobante, puntoVenta, concepto, descripcion, importeNeto, importeIva, importeTotal y periodo. La descripción sale en el PDF; con solo el total alcanza para Factura C.</p>
+    <div class="row" style="margin-bottom:8px"><a href="/api/lotes/plantilla.csv" download><button type="button">Descargar plantilla</button></a>
+    <label class="btn-archivo">Cargar archivo<input type="file" accept=".csv,text/csv,text/plain" style="display:none" onchange="leerCsvLote(this)"></label></div>
+    <textarea id="lt_csv" rows="6" class="mono" placeholder="nombre;cuit;docTipo;docNro;condicionIva;email;tipoComprobante;puntoVenta;concepto;descripcion;importeNeto;importeIva;importeTotal;periodo
+Consumidor final;;99;0;5;;11;1;2;Honorarios profesionales noviembre 2026;;;85000;2026-11"></textarea>
     <div class="row" style="margin-top:14px"><button class="primary" onclick="crearLote()">Crear lote</button><button onclick="closeModal()">Cancelar</button></div>`);
+}
+// Excel guarda "CSV UTF-8" o "CSV delimitado" (Windows-1252): se prueba UTF-8 y si no cierra, 1252.
+async function leerCsvLote(input){
+  const f=input.files&&input.files[0];if(!f)return;
+  const buf=await f.arrayBuffer();let txt;
+  try{txt=new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch{txt=new TextDecoder('windows-1252').decode(buf);}
+  $('#lt_csv').value=txt.replace(/^﻿/,'');if(input.value!==undefined)input.value='';
 }
 async function crearLote(){
   try{const r=await api('/api/lotes',{method:'POST',body:JSON.stringify({cuit:$('#lt_cuit').value,nombre:$('#lt_nombre').value,perfil:$('#lt_perfil').value,csv:$('#lt_csv').value})});
@@ -1946,7 +1956,7 @@ async function verLote(id){
 function pintarLote(){
   const id=window._loteId;const lote=window._lote||{items:[]};
   pagTabla('lote_tabla','lote',lote.items,'<th>Nombre</th><th>CUIT/Doc</th><th>Estado</th><th>Aging / CAE</th><th>Total</th><th></th>',it=>{const a=it.aging||{};const pend=!['emitido','recibido','rechazado'].includes(it.estado);
-    return `<tr><td>${esc(it.nombre||'')}</td><td class="mono">${esc(it.cuit||it.doc_nro||'')}</td>
+    return `<tr><td>${esc(it.nombre||'')}${it.descripcion?`<div class="hint">${esc(it.descripcion)}</div>`:''}</td><td class="mono">${esc(it.cuit||it.doc_nro||'')}</td>
       <td>${estadoTag(it.estado)}</td>
       <td>${pend?semDot(a.semaforo)+(a.dias!=null?a.dias+'d':''):''}${it.cae?'<span class="hint mono">CAE '+esc(it.cae)+'</span>':''}</td>
       <td class="mono">${it.importe_total!=null?mcaPlata(it.importe_total):''}</td>

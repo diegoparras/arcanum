@@ -3,6 +3,20 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.9] - 2026-12-04
+
+### Agregado
+- Facturador masivo: plantilla CSV para bajar desde "Nuevo lote" (o en GET /api/lotes/plantilla.csv),
+  lista para completar en Excel, y botón "Cargar archivo" para subirla completada. Acepta el CSV
+  "UTF-8" y el "delimitado" común de Excel sin romper los acentos.
+- Lotes: columnas "descripcion" (sale como línea de detalle en el PDF; ARCA no la recibe) y
+  "condicionIva" del receptor (RG 5616), por comprobante. La descripción se ve en el detalle del lote.
+
+### Cambiado
+- El CSV de un lote se lee como lo guarda Excel en castellano: separador ";", celdas entre comillas
+  (con ";" o comillas adentro) e importes con coma decimal ("1.234,56"). Antes, "12,50" quedaba
+  sin importe.
+
 ## [2.8.8] - 2026-12-01
 
 ### Agregado

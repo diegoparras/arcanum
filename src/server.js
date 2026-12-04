@@ -880,6 +880,11 @@ async function route(req, res, url) {
 
   // --- Facturador masivo (lotes con seguimiento y aging) ---
   if (seg[0] === 'api' && seg[1] === 'lotes') {
+    // GET /api/lotes/plantilla.csv -> plantilla para completar en Excel (antes del scoping: no es un lote)
+    if (req.method === 'GET' && seg[2] === 'plantilla.csv' && !seg[3]) {
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="plantilla-lote.csv"' });
+      return res.end(lotes.plantillaCsv());
+    }
     // Scoping por CUIT: en TODA ruta con :id, se resuelve el CUIT dueño del lote y se
     // valida contra el principal (cierra el IDOR multi-tenant, igual que /api/comprobantes).
     if (seg[2]) assertCuitAllowed(principal, await lotes.cuitDe(seg[2]));

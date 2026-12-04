@@ -75,7 +75,7 @@ test('toXml: rechaza CLAVES invalidas (inyeccion XML)', () => {
 
 // ---------- lotes: helpers puros ----------
 test('lotes.n / pInt: rechazan NaN (devuelven null)', () => {
-  assert.strictEqual(n('12,50'), null); // coma decimal es-AR no es numero JS
+  assert.strictEqual(n('12,50'), 12.5); // coma decimal es-AR (Excel en castellano), desde 2.8.9
   assert.strictEqual(n('abc'), null);
   assert.strictEqual(n('100.5'), 100.5);
   assert.strictEqual(n(''), null);
@@ -103,7 +103,7 @@ test('lotes.parseCsv: parsea cabecera + filas (coma o punto y coma)', () => {
   assert.strictEqual(rows[1].importeTotal, '200');
 });
 test('lotes.normItem: importe no numerico -> null (no NaN)', () => {
-  const it = normItem({ nombre: 'X', cuit: '20111111112', importeTotal: '12,50', tipoComprobante: 'FC' });
+  const it = normItem({ nombre: 'X', cuit: '20111111112', importeTotal: '12 pesos', tipoComprobante: 'FC' });
   assert.strictEqual(it.importe_total, null);
   assert.strictEqual(it.tipo_comprobante, null);
   assert.strictEqual(it.doc_tipo, 80); // tiene cuit -> default 80

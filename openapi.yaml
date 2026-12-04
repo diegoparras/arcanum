@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Arcanum — Gateway REST para ARCA (ex-AFIP)
-  version: 2.8.8
+  version: 2.8.9
   description: >
     API REST self-hosted que envuelve los Web Services SOAP de ARCA. Firma WSAA
     100% local, token cacheado, multi-cliente y multi-entorno. Pensada para n8n.
@@ -578,9 +578,15 @@ paths:
     post:
       tags: [Facturador]
       summary: Crear lote de facturación (JSON items[] o csv)
-      description: "Body: { cuit, nombre, perfil (pyme|asociacion), items[]|csv }. Cada ítem: nombre, cuit, email, tipoComprobante, puntoVenta, importeTotal (o neto/iva), periodo."
+      description: "Body: { cuit, nombre, perfil (pyme|asociacion), items[]|csv }. Cada ítem: nombre, cuit, docTipo, docNro, condicionIva (RG 5616: 1 RI, 4 Exento, 5 Consumidor Final, 6 Monotributo...), email, tipoComprobante, puntoVenta, concepto, descripcion (línea de detalle del PDF, no viaja a ARCA), importeTotal (o importeNeto/importeIva), periodo. El csv usa esas mismas columnas como cabecera, con ';' o ',' y comillas; los importes aceptan coma decimal (1.234,56). Ver GET /api/lotes/plantilla.csv."
       requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
-      responses: { '200': { description: creado } }
+      responses: { '200': { description: creado }, '422': { description: "sin ítems, email o condición de IVA inválidos" } }
+  /api/lotes/plantilla.csv:
+    get:
+      tags: [Facturador]
+      summary: Plantilla CSV para cargar un lote
+      description: "CSV para Excel (UTF-8 con BOM, separador ';') con la cabecera de columnas y dos filas de ejemplo que se cargan tal cual."
+      responses: { '200': { description: csv, content: { text/csv: { schema: { type: string } } } } }
   /api/lotes/{id}:
     get: { tags: [Facturador], summary: "Detalle del lote (items + aging verde/amarillo/rojo)", parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: ok } } }
   /api/lotes/{id}/export.csv:

@@ -27,7 +27,20 @@ function aging(item) {
   return { semaforo, dias };
 }
 
-function n(x) { if (x === '' || x === null || x === undefined) return null; const v = Number(x); return Number.isFinite(v) ? v : null; }
+/**
+ * Importe desde número o texto. Acepta lo que guarda Excel en castellano: coma decimal y punto de
+ * miles ("1.234,56"), además del punto decimal de siempre ("1234.56").
+ */
+function n(x) {
+  if (x === '' || x === null || x === undefined) return null;
+  if (typeof x === 'number') return Number.isFinite(x) ? x : null;
+  let t = String(x).trim();
+  if (!t) return null;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+}
 function pInt(x) { if (x === '' || x === null || x === undefined) return null; const v = parseInt(x, 10); return Number.isFinite(v) ? v : null; }
 
 // Infiere el id de alicuota IVA de ARCA desde la tasa (o usa el explicito).
@@ -46,19 +59,65 @@ async function cuitDe(loteId) {
   return r.rows[0].cuit;
 }
 
-// CSV: cabecera con nombre,cuit,docTipo,docNro,email,concepto,periodo,tipoComprobante,puntoVenta,importeNeto,importeIva,importeTotal
+// Columnas del CSV de un lote, en el orden de la plantilla. Todas son opcionales salvo el importe.
+const COLUMNAS_CSV = ['nombre', 'cuit', 'docTipo', 'docNro', 'condicionIva', 'email', 'tipoComprobante', 'puntoVenta',
+  'concepto', 'descripcion', 'importeNeto', 'importeIva', 'importeTotal', 'periodo'];
+
+/** Separa un CSV en filas y celdas (RFC 4180: comillas, comillas dobles y saltos dentro de comillas). */
+function filasCsv(text, sep) {
+  const filas = []; let fila = []; let celda = ''; let comillas = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (comillas) {
+      if (c === '"' && text[i + 1] === '"') { celda += '"'; i++; } else if (c === '"') comillas = false; else celda += c;
+    } else if (c === '"') comillas = true;
+    else if (c === sep) { fila.push(celda); celda = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      fila.push(celda); filas.push(fila); fila = []; celda = '';
+    } else celda += c;
+  }
+  if (celda !== '' || fila.length) { fila.push(celda); filas.push(fila); }
+  return filas.filter((f) => f.some((v) => v.trim()));
+}
+
+// CSV con cabecera (ver COLUMNAS_CSV). Separador ";" (el de Excel en castellano) o ",".
 function parseCsv(text) {
-  const lines = String(text).split(/\r?\n/).filter((l) => l.trim());
-  if (!lines.length) return [];
-  const sep = lines[0].includes(';') ? ';' : ',';
-  const head = lines[0].split(sep).map((h) => h.trim());
-  return lines.slice(1).map((line) => {
-    const cols = line.split(sep);
+  const limpio = String(text).replace(/^\uFEFF/, '');
+  const primera = limpio.split(/\r?\n/, 1)[0] || '';
+  const sep = primera.includes(';') ? ';' : ',';
+  const [head, ...filas] = filasCsv(limpio, sep);
+  if (!head) return [];
+  const cab = head.map((h) => h.trim());
+  return filas.map((cols) => {
     const o = {};
-    head.forEach((h, i) => { o[h] = (cols[i] || '').trim(); });
+    cab.forEach((h, i) => { o[h] = (cols[i] || '').trim(); });
     return o;
   });
 }
+
+/** Plantilla para completar en Excel: BOM (acentos), ";" y dos filas de ejemplo que se cargan tal cual. */
+function plantillaCsv() {
+  const ejemplos = [
+    ['Consumidor final', '', '99', '0', '5', '', '11', '1', '2', 'Honorarios profesionales noviembre 2026', '', '', '85000', '2026-11'],
+    ['Cliente SA', '30711111118', '80', '30711111118', '1', 'pagos@cliente.com.ar', '1', '1', '2', 'Asesoramiento contable noviembre 2026', '100000', '21000', '121000', '2026-11'],
+  ];
+  return '\uFEFF' + [COLUMNAS_CSV, ...ejemplos].map((f) => f.map((v) => celdaCsv(v, ';')).join(';')).join('\r\n') + '\r\n';
+}
+
+// Condición frente al IVA del receptor (RG 5616), los códigos que acepta ARCA.
+const CONDICIONES_IVA = [1, 4, 5, 6, 7, 8, 9, 10, 13, 15, 16];
+function condicionIva(v) {
+  const c = pInt(v);
+  if (c == null) return null;
+  if (!CONDICIONES_IVA.includes(c)) {
+    throw Object.assign(new Error(`Condición de IVA del receptor inválida (${String(v).slice(0, 10)}): 1 Responsable Inscripto, 4 Exento, 5 Consumidor Final, 6 Monotributo`), { httpStatus: 422 });
+  }
+  return c;
+}
+
+// Descripción para el PDF: sin caracteres de control, hasta 500 caracteres.
+const descripcion = (v) => (v == null ? null : String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500) || null);
 
 // Textos que van al cuerpo de un correo: una linea, sin caracteres de control (B-12).
 const unaLinea = (v) => (v == null || v === '' ? null : String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || null);
@@ -80,6 +139,8 @@ function normItem(raw) {
     doc_tipo: pInt(raw.docTipo) != null ? pInt(raw.docTipo) : (raw.cuit ? 80 : 99),
     doc_nro: raw.docNro != null ? String(raw.docNro) : (raw.cuit ? normalizeCuit(raw.cuit) : '0'),
     email: emailItem(raw.email),
+    condicion_iva: condicionIva(raw.condicionIva ?? raw.condicionIvaReceptor),
+    descripcion: descripcion(raw.descripcion),
     concepto: pInt(raw.concepto) != null ? pInt(raw.concepto) : 1,
     periodo: unaLinea(raw.periodo),
     tipo_comprobante: pInt(raw.tipoComprobante),
@@ -101,10 +162,10 @@ async function crear(cuit, { nombre, perfil, items, csv }) {
     for (const it of filas) {
       await client.query(
         `INSERT INTO lote_items (lote_id, nombre, cuit, doc_tipo, doc_nro, email, concepto, periodo,
-           tipo_comprobante, punto_venta, importe_neto, importe_iva, importe_total)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+           tipo_comprobante, punto_venta, importe_neto, importe_iva, importe_total, condicion_iva, descripcion)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [lote.id, it.nombre, it.cuit, it.doc_tipo, it.doc_nro, it.email, it.concepto, it.periodo,
-          it.tipo_comprobante, it.punto_venta, it.importe_neto, it.importe_iva, it.importe_total],
+          it.tipo_comprobante, it.punto_venta, it.importe_neto, it.importe_iva, it.importe_total, it.condicion_iva, it.descripcion],
       );
     }
     return { ...lote, items: filas.length };
@@ -188,7 +249,7 @@ async function emitirItem(loteId, itemId, extra = {}) {
       concepto: it.concepto || 1,
       tipoDocReceptor: it.doc_tipo || 99,
       nroDocReceptor: it.doc_nro || '0',
-      condicionIvaReceptor: extra.condicionIvaReceptor,
+      condicionIvaReceptor: it.condicion_iva ?? extra.condicionIvaReceptor,
       importeNeto: neto,
       importeIva: iva,
       importeTotal: total,
@@ -196,6 +257,12 @@ async function emitirItem(loteId, itemId, extra = {}) {
       idempotencyKey: `lote-${loteId}-item-${itemId}`,
       receptorNombre: it.nombre,
     };
+    // La descripción no viaja a ARCA: es la línea de detalle del PDF. A discrimina IVA (va por el
+    // neto); B y C muestran precios finales (va por el total).
+    if (it.descripcion) {
+      const base = [1, 3].includes(Number(tipo)) ? neto : total;
+      inv.items = [{ descripcion: it.descripcion, cantidad: 1, unidadMedida: 'unidades', precioUnitario: base, subtotal: base }];
+    }
     const r = await wsfev1.authorizeInvoice(lote.cuit, inv);
     if (!r.aprobado) throw Object.assign(new Error('ARCA rechazó la emisión: ' + (r.errores?.[0]?.message || r.observaciones?.[0]?.message || 'ver detalle')), { httpStatus: 422, extra: r });
     await db.query(
@@ -275,6 +342,6 @@ async function exportCsv(loteId) {
   return lines.join('\n');
 }
 
-module.exports = { crear, listar, detalle, emitirItem, emitirLote, marcarRecibido, validarRecibido, solicitarItem, exportCsv, aging, cuitDe, ESTADOS,
+module.exports = { crear, plantillaCsv, listar, detalle, emitirItem, emitirLote, marcarRecibido, validarRecibido, solicitarItem, exportCsv, aging, cuitDe, ESTADOS,
   // Expuestos para tests unitarios (funciones puras).
   _internos: { parseCsv, normItem, alicuotaId, n, pInt } };

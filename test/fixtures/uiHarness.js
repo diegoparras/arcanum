@@ -54,7 +54,7 @@ function cargarUi(responder = () => undefined) {
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     addEventListener() {}, confirm: () => false, alert() {}, history: { replaceState() {} },
     URL, URLSearchParams, Date, JSON, Math, Intl, Promise, Number, String, Array, Object, Error, Map, Set,
-    encodeURIComponent,
+    encodeURIComponent, TextDecoder: globalThis.TextDecoder, Uint8Array,
   };
   contexto.window = contexto;
   contexto.globalThis = contexto;
