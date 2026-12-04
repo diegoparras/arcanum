@@ -14,6 +14,7 @@ const padron = require('./padron');
 const emisores = require('./emisores');
 const datosImpresion = require('./datosImpresion');
 const reglas = require('./reglas-comprobante');
+const datosOperacion = require('./datosOperacion');
 const { analizarPadron } = require('./contribuyente');
 const { config } = require('../config');
 const { normalizeCuit } = require('../auth/tenants');
@@ -101,6 +102,10 @@ function revisarComprobante(inv = {}, o = {}) {
   const docNro = normalizeCuit(inv.nroDocReceptor ?? 0) || '0';
   if (!DOC_TIPOS[docTipo]) advertencias.push(`"tipoDocReceptor" ${docTipo} no es de los habituales (80 CUIT, 86 CUIL, 96 DNI, 99 consumidor final).`);
   if (docTipo === 80 && !cuitValido(docNro)) problemas.push(`El CUIT del receptor (${docNro}) no es válido (dígito verificador).`);
+  if (docTipo !== 80 && docTipo !== 99 && docNro === '0') {
+    problemas.push(`Falta el número de documento del receptor ("nroDocReceptor"): con "tipoDocReceptor" ${docTipo} no puede ir vacío ni 0.`);
+  }
+  if (docTipo === 99 && docNro !== '0') advertencias.push(`Con "tipoDocReceptor" 99 el número va en 0; vino ${docNro}.`);
   if (letra === 'A' && docTipo !== 80) problemas.push('Una Factura A necesita al receptor identificado por CUIT ("tipoDocReceptor": 80).');
   try {
     wsfev1.validarIdentificacionConsumidorFinal(inv, tipo);
@@ -112,6 +117,11 @@ function revisarComprobante(inv = {}, o = {}) {
     problemas.push('Falta "condicionIvaReceptor" (obligatoria en WSFEv1, RG 5616): 1 = Responsable Inscripto, 5 = Consumidor Final, 6 = Monotributo, 4 = Exento.');
   } else if (!reglas.condicionIvaLabel(condRec)) {
     problemas.push(`"condicionIvaReceptor" ${condRec} no está en la tabla de ARCA.`);
+  }
+  if (condRec != null && reglas.condicionIvaLabel(condRec) && !datosOperacion.documentosPara(condRec).includes(docTipo)) {
+    const validos = datosOperacion.documentosPara(condRec).map((d) => `${d} (${datosOperacion.DOCUMENTOS[d]})`).join(', ');
+    // RCEL solo ofrece estos documentos; ARCA no siempre lo controla, por eso es advertencia.
+    advertencias.push(`Un receptor "${reglas.condicionIvaLabel(condRec)}" se identifica con: ${validos}. Vino "tipoDocReceptor" ${docTipo}.`);
   }
   if (letra === 'A' && condRec != null && ![1, 6, 13, 16].includes(condRec)) {
     advertencias.push(`Factura A a un receptor "${reglas.condicionIvaLabel(condRec) || condRec}": lo habitual es B.`);
@@ -133,6 +143,30 @@ function revisarComprobante(inv = {}, o = {}) {
   }
   if (concepto !== 1 && !(inv.fechaServicioDesde && inv.fechaServicioHasta && inv.fechaVtoPago)) {
     advertencias.push('Servicios sin "fechaServicioDesde", "fechaServicioHasta" o "fechaVtoPago": se usara la fecha del comprobante.');
+  }
+  // Datos de la operacion (RCEL): condiciones de venta, actividades, referencia y email.
+  for (const [fn, valor] of [
+    [datosOperacion.condicionVentaTexto, inv.condicionesVenta],
+    [datosOperacion.normalizarActividades, inv.actividades],
+    [datosOperacion.normalizarEmail, inv.receptorEmail],
+  ]) {
+    try {
+      fn(valor);
+    } catch (e) {
+      problemas.push(e.message);
+    }
+  }
+  // Las lineas de detalle solo van al PDF, pero tienen que contar lo mismo que los importes:
+  // en A el neto (gravado + exento + no gravado), en B y C el total sin otros tributos.
+  const items = Array.isArray(inv.items) ? inv.items : [];
+  if (items.length && letra) {
+    const sumaItems = +items.reduce((a, it) => a + Number(it.subtotal ?? (Number(it.cantidad ?? 1) * Number(it.precioUnitario ?? 0))), 0).toFixed(2);
+    const esperado = letra === 'A' || letra === 'M'
+      ? +(Number(inv.importeNeto || 0) + Number(inv.importeExento || 0) + Number(inv.importeNoGravado || 0)).toFixed(2)
+      : +(total - Number(inv.importeTributos || 0)).toFixed(2);
+    if (Math.abs(sumaItems - esperado) > 0.01 * Math.max(1, items.length)) {
+      advertencias.push(`Las líneas de detalle suman ${sumaItems.toFixed(2)} y el comprobante factura ${esperado.toFixed(2)}${letra === 'A' || letra === 'M' ? ' de neto' : ' (sin otros tributos)'}: el PDF va a mostrar números que no cierran.`);
+    }
   }
   if (!inv.idempotencyKey) {
     advertencias.push('Sin "idempotencyKey": si al emitir se corta la conexión y se reintenta, podría salir duplicado. Usá la que propone "cuerpoParaEmitir".');

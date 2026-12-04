@@ -142,7 +142,10 @@ async function generarArcanum(cmp, emisorDe) {
   let condRecId = raw.condicionIvaReceptor;
   let condRec = condicionIvaLabel(condRecId);
   if (!condRec) condRec = letra === 'A' ? 'Responsable Inscripto' : 'Consumidor Final';
-  const boxH = 58;
+  // Varias condiciones de venta pueden ocupar mas de una linea: el recuadro crece.
+  const condVenta = raw.condicionVenta || 'Contado';
+  doc.font('Helvetica').fontSize(8.5);
+  const boxH = Math.max(58, 36 + doc.heightOfString(condVenta, { width: R - MID - 168 }) + 8);
   doc.rect(L, y, R - L, boxH).strokeColor(LINEA).stroke();
   doc.fontSize(8.5).fillColor(GRIS).font('Helvetica');
   doc.text(`${docTipoNom}:`, L + 8, y + 8);
@@ -151,7 +154,12 @@ async function generarArcanum(cmp, emisorDe) {
   doc.fillColor(GRIS).text('Condicion frente al IVA:', L + 8, y + 36);
   doc.fillColor(TINTA).text(condRec, L + 130, y + 36);
   doc.fillColor(GRIS).text('Condicion de venta:', MID + 60, y + 36);
-  doc.fillColor(TINTA).text(raw.condicionVenta || 'Contado', MID + 160, y + 36);
+  doc.fillColor(TINTA).text(condVenta, MID + 160, y + 36, { width: R - MID - 168 });
+  const refs = Array.isArray(raw.referenciaComercial) ? raw.referenciaComercial.filter(Boolean) : [];
+  if (refs.length) {
+    doc.fillColor(GRIS).text('Referencia comercial:', MID + 60, y + 8);
+    doc.fillColor(TINTA).text(refs.join(' - '), MID + 160, y + 8, { width: R - MID - 168, height: 11, ellipsis: true });
+  }
   y += boxH + 12;
 
   // ---------- Tabla de conceptos ----------

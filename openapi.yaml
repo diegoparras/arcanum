@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Arcanum — Gateway REST para ARCA (ex-AFIP)
-  version: 2.8.9
+  version: 2.8.10
   description: >
     API REST self-hosted que envuelve los Web Services SOAP de ARCA. Firma WSAA
     100% local, token cacheado, multi-cliente y multi-entorno. Pensada para n8n.
@@ -79,21 +79,45 @@ components:
         importeExento: { type: number }
         importeTributos: { type: number }
         moneda: { type: string, example: "PES" }
-        cotizacion: { type: number, example: 1 }
+        cotizacion: { type: number, example: 1, description: "Obligatoria si la moneda no es PES. La oficial: GET /api/wsfev1/cotizacion" }
+        pagaEnMonedaExtranjera: { type: boolean, description: "Con moneda extranjera: el cliente paga en esa misma moneda (CanMisMonExt = S)" }
         idempotencyKey: { type: string, description: "Evita doble CAE en reintentos" }
         alicuotasIva: { type: array, items: { $ref: '#/components/schemas/AlicuotaIva' } }
         comprobantesAsociados: { type: array, items: { $ref: '#/components/schemas/ComprobanteAsociado' } }
         fechaServicioDesde: { type: string, nullable: true }
         fechaServicioHasta: { type: string, nullable: true }
         fechaVtoPago: { type: string, nullable: true }
-        condicionIvaReceptor: { type: integer, description: "RG 5616: 1 Responsable Inscripto, 4 Exento, 5 Consumidor Final, 6 Monotributo" }
+        condicionIvaReceptor: { type: integer, description: "RG 5616: 1 Responsable Inscripto, 4 Exento, 5 Consumidor Final, 6 Monotributo, 7 No categorizado, 8 Proveedor del exterior, 9 Cliente del exterior, 10 IVA liberado, 13 Monotributista social, 15 IVA no alcanzado, 16 Monotributo trabajador independiente promovido. Cada una admite ciertos documentos (GET /api/wsfev1/catalogos)" }
         receptorNombre: { type: string, description: "Para el PDF. Con CUIT (tipoDocReceptor 80), si falta se toma del padrón de ARCA" }
         receptorDomicilio: { type: string, description: "Para el PDF. Con CUIT, si falta se toma del padrón de ARCA" }
-        condicionVenta: { type: string, example: "Contado", description: "Para el PDF" }
+        condicionVenta: { type: string, example: "Contado", description: "Para el PDF, texto libre. Si falta, sale de condicionesVenta" }
+        condicionesVenta:
+          type: array
+          description: "Condiciones de venta como en RCEL (se pueden marcar varias). Para el PDF"
+          items: { type: string, enum: [contado, tarjeta_debito, tarjeta_credito, cuenta_corriente, cheque, transferencia, otra, otros_medios_electronicos] }
+        referenciaComercial: { type: array, items: { type: string, maxLength: 50 }, description: "Orden de compra, remito... Para el PDF. También acepta un texto" }
+        receptorEmail: { type: string, description: "Se guarda con el comprobante" }
+        actividades: { type: array, items: { type: integer }, example: [960990], description: "Actividades asociadas (viajan a ARCA en <Actividades>). Las del emisor: GET /api/wsfev1/parametros/actividades" }
+        tributos:
+          type: array
+          description: "Otros tributos; su suma va en importeTributos. id: 1 nacionales, 2 provinciales, 3 municipales, 4 internos, 5 IIBB, 6 percepción IVA, 7 percepción IIBB, 8 percepciones municipales, 9 otras percepciones, 13 percepción IVA a no categorizado, 99 otros"
+          items: { type: object, required: [id, baseImponible, alicuota, importe], properties: { id: { type: integer }, descripcion: { type: string }, baseImponible: { type: number }, alicuota: { type: number }, importe: { type: number } } }
         items:
           type: array
-          description: "Detalle para el PDF (no viaja a ARCA en WSFEv1)"
-          items: { type: object, properties: { codigo: { type: string }, descripcion: { type: string }, cantidad: { type: number }, unidadMedida: { type: string }, precioUnitario: { type: number }, bonifPct: { type: number }, subtotal: { type: number } } }
+          description: "Detalle por línea para el PDF (no viaja a ARCA en WSFEv1). En A, subtotal sin IVA; en B y C, precio final. La vista previa avisa si no suma lo facturado"
+          items:
+            type: object
+            properties:
+              codigo: { type: string }
+              descripcion: { type: string }
+              cantidad: { type: number }
+              unidadMedida: { type: string, example: unidades, description: "Texto, como en RCEL (lista en GET /api/wsfev1/catalogos)" }
+              precioUnitario: { type: number }
+              bonifPct: { type: number }
+              importeBonificacion: { type: number }
+              subtotal: { type: number }
+              alicuotaIva: { description: "A y B: id de alícuota de ARCA (5 = 21%, 4 = 10,5%, 6 = 27%, 8 = 5%, 9 = 2,5%, 3 = 0%), E exento o N no gravado", oneOf: [{ type: integer }, { type: string, enum: [E, N] }] }
+              subtotalConIva: { type: number, description: "Solo A" }
         pdf: { type: object, properties: { modelo: { type: string, enum: [arca, arcanum] }, nombreArchivo: { type: string } } }
         contingencia: { type: boolean, description: "Si ARCA no responde, encolar (202) en vez de fallar" }
 paths:
@@ -411,9 +435,23 @@ paths:
       tags: [WSFEv1]
       summary: Tablas de parámetros (catálogos)
       parameters:
-        - { name: nombre, in: path, required: true, schema: { type: string, enum: [tiposComprobante, tiposDocumento, tiposConcepto, alicuotasIva, monedas, tiposTributo, puntosVenta] } }
+        - { name: nombre, in: path, required: true, schema: { type: string, enum: [tiposComprobante, tiposDocumento, tiposConcepto, alicuotasIva, monedas, tiposTributo, puntosVenta, actividades] } }
         - { name: cuit, in: query, required: true, schema: { type: string } }
       responses: { '200': { description: ok } }
+  /api/wsfev1/catalogos:
+    get:
+      tags: [WSFEv1]
+      summary: Catálogos para facturar como en RCEL (fijos, no consulta a ARCA)
+      description: Unidades de medida, condiciones de venta, condiciones frente al IVA con los documentos que admite cada una, alícuotas de IVA y tipos de tributo.
+      responses: { '200': { description: '{ ok, unidadesMedida, condicionesVenta, condicionesIvaReceptor, documentos, documentosPorCondicion, alicuotasIva, tiposTributo }' } }
+  /api/wsfev1/cotizacion:
+    get:
+      tags: [WSFEv1]
+      summary: Cotización oficial de una moneda (FEParamGetCotizacion)
+      parameters:
+        - { name: cuit, in: query, required: true, schema: { type: string } }
+        - { name: moneda, in: query, required: true, schema: { type: string, example: DOL }, description: "Código de ARCA de 3 caracteres, distinto de PES" }
+      responses: { '200': { description: '{ ok, moneda, cotizacion, fecha }' }, '400': { description: moneda inválida } }
   /api/wsfev1/ultimo-autorizado:
     get:
       tags: [WSFEv1]

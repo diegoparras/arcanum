@@ -109,8 +109,14 @@ function pagina(doc, cmp, emisor, copia, qrPng) {
   // Etiqueta y valor por separado: un domicilio largo corta dentro del recuadro (no lo pisa).
   doc.font('Helvetica-Bold').fontSize(7.5).text('Domicilio:', 312, y + 25, { lineBreak: false });
   doc.font('Helvetica').fontSize(7.5).text(raw.receptorDomicilio || '', 352, y + 25, { width: R - 352 - 8, height: 18, ellipsis: true });
-  doc.font('Helvetica-Bold').fontSize(7.5).text('Condición de venta:', L + 6, y + 43, { continued: true })
-    .font('Helvetica').text(`    ${raw.condicionVenta || 'Contado'}`, { lineBreak: false });
+  const refs = Array.isArray(raw.referenciaComercial) ? raw.referenciaComercial.filter(Boolean) : [];
+  // Varias condiciones de venta ("Contado, Transferencia Bancaria") cortan antes de la referencia.
+  doc.font('Helvetica-Bold').fontSize(7.5).text('Condición de venta:', L + 6, y + 43, { lineBreak: false });
+  doc.font('Helvetica').fontSize(7.5).text(raw.condicionVenta || 'Contado', L + 92, y + 43, { width: (refs.length ? 312 : R) - L - 100, height: 10, ellipsis: true });
+  if (refs.length) {
+    doc.font('Helvetica-Bold').fontSize(7.5).text('Referencia Comercial:', 312, y + 43, { lineBreak: false });
+    doc.font('Helvetica').fontSize(7.5).text(refs.join(' - '), 400, y + 43, { width: R - 400 - 8, height: 10, ellipsis: true });
+  }
   y += 58 + 8;
 
   // ---------- Tabla de items ----------
@@ -143,7 +149,7 @@ function pagina(doc, cmp, emisor, copia, qrPng) {
     const bonifPct = Number(it.bonifPct ?? 0);
     const celdas = esA
       ? [it.codigo || '', desc, importe(it.cantidad ?? 1), it.unidadMedida || 'unidades', importe(it.precioUnitario ?? sub), importe(bonifPct), importe(sub),
-        IVA_PCT[Number(it.alicuotaIva ?? alicuotaUnica)] || '', importe(it.subtotalConIva ?? (sub * (1 + (parseFloat(String(IVA_PCT[Number(it.alicuotaIva ?? alicuotaUnica)] || '0').replace(',', '.')) / 100))))]
+        IVA_PCT[Number(it.alicuotaIva ?? alicuotaUnica)] || ({ E: 'Exento', N: 'No Grav.' })[it.alicuotaIva] || '', importe(it.subtotalConIva ?? (sub * (1 + (parseFloat(String(IVA_PCT[Number(it.alicuotaIva ?? alicuotaUnica)] || '0').replace(',', '.')) / 100))))]
       : [it.codigo || '', desc, importe(it.cantidad ?? 1), it.unidadMedida || 'unidades', importe(it.precioUnitario ?? sub), importe(bonifPct),
         importe(it.importeBonificacion ?? 0), importe(sub)];
     for (const [i, [, x, w]] of col.entries()) {

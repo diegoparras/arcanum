@@ -160,6 +160,33 @@
   label{font-size:12px;color:var(--muted);display:block;margin:10px 0 4px}
   .f2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   .f3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+  /* Emitir: como RCEL, con el detalle por lineas. Cada fila es una grilla (columnas segun la letra). */
+  .em-card{max-width:1040px;margin-bottom:14px}
+  .em-card h3{margin:0 0 2px;font-size:15px;font-weight:620}
+  .em-chk{color:var(--ink);margin:0}
+  .em-medios{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 8px}
+  .em-par{display:flex;gap:8px}.em-par button{white-space:nowrap}
+  .em-abajo{display:flex;align-items:flex-end;padding-bottom:2px}
+  .em-fila{display:grid;gap:6px;align-items:start;padding:3px 0}
+  .em-head span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;font-weight:560;padding:0 2px}
+  .em-fila input,.em-fila select,.em-fila textarea{padding:7px 8px;font-size:13.5px}
+  .em-fila select{padding-right:28px}
+  .em-c{min-width:0}.em-l{display:none}
+  .em-calc{display:block;padding:8px 2px;text-align:right;font-size:13.5px}
+  .em-x{padding:7px}
+  .em-x svg,.em-mas svg{stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+  .em-mas{margin-top:4px}
+  .em-totales{margin:14px 0 0 auto;max-width:380px;border-top:1px solid var(--line);padding-top:8px}
+  .em-tot{display:flex;justify-content:space-between;gap:16px;padding:3px 0;font-size:13.5px;color:var(--muted)}
+  .em-tot b{color:var(--ink);font-weight:560}
+  .em-tot.fuerte{font-size:15px;color:var(--ink);font-weight:620;border-top:1px solid var(--line);margin-top:4px;padding-top:7px}
+  @media(max-width:760px){
+    .em-card .f2,.em-card .f3{grid-template-columns:minmax(0,1fr)}
+    .em-fila{grid-template-columns:minmax(0,1fr) minmax(0,1fr) !important;border-bottom:1px solid var(--line);padding:8px 0}
+    .em-head{display:none !important}
+    .em-l{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+    .em-ancha,.em-xc{grid-column:1/-1}.em-xc{text-align:right}.em-calc{text-align:left}
+  }
   .tag{font-family:var(--mono);font-size:11px;padding:2px 7px;border-radius:999px;background:var(--chip);color:var(--accent-ink)}
   .tag.rich,.tag.ok{background:var(--chip);color:var(--ok)} .tag.no{background:var(--chip);color:var(--bad)} .tag.warn{background:var(--chip);color:var(--warn)}
   .svc{border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:10px;background:var(--panel)}
@@ -645,60 +672,257 @@ async function guardarServicio(existing){
 async function resetServicio(id){try{await api('/api/services/'+id+'/reset',{method:'POST'});toast('Restaurado');closeModal();vServicios();}catch(e){toast(e.message,true);}}
 
 /* ---------- EMITIR ---------- */
+// Mismos datos que "Comprobantes en línea" (RCEL) de ARCA: emisión, receptor y detalle por líneas.
+// El estado vive en EM (no en el DOM): las líneas se recalculan sin perder el foco.
+const I_X='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const I_MAS='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const EM_UNIDADES=['kilogramos','metros','metros cuadrados','metros cúbicos','litros','1000 kWh','unidades','pares','docenas','quilates','millares','gramos','milímetros','mm cúbicos','kilómetros','hectolitros','centímetros','jgo. pqt. mazo naipes','cm cúbicos','toneladas','dam cúbicos','hm cúbicos','km cúbicos','microgramos','nanogramos','picogramos','miligramos','mililitros','curie','milicurie','microcurie','uiacthor','muiacthor','kg base','gruesa','kg bruto','uiactant','muiactant','uiactig','muiactig','kg activo','gramo activo','gramo base','packs','otras unidades'];
+const EM_COND_IVA=[[5,'Consumidor Final'],[1,'IVA Responsable Inscripto'],[4,'IVA Sujeto Exento'],[6,'Responsable Monotributo'],[7,'Sujeto No Categorizado'],[8,'Proveedor del Exterior'],[9,'Cliente del Exterior'],[10,'IVA Liberado - Ley N° 19.640'],[13,'Monotributista Social'],[15,'IVA No Alcanzado'],[16,'Monotributista Trabajador Independiente Promovido']];
+const EM_DOCS={80:'CUIT',86:'CUIL',87:'CDI',89:'LE',90:'LC',91:'CI Extranjera',96:'DNI',94:'Pasaporte',0:'CI Policía Federal',30:'Certificado de Migración'};
+// Documentos que admite cada condición, como RCEL. Consumidor final suma "sin identificar" (99).
+const emDocsPara=c=>(+c===5?[99,80,86,87,89,90,91,96,94,0,30]:[8,9].includes(+c)?[80,91,94,99]:[80]);
+const emDocNombre=(d,c)=>d===99?([8,9].includes(+c)?'Doc. (Otro)':'Sin identificar'):EM_DOCS[d];
+const EM_VENTA=[['contado','Contado'],['tarjeta_debito','Tarjeta de Débito'],['tarjeta_credito','Tarjeta de Crédito'],['cuenta_corriente','Cuenta Corriente'],['cheque','Cheque'],['transferencia','Transferencia Bancaria'],['otra','Otra'],['otros_medios_electronicos','Otros medios de pago electrónico']];
+// Alícuotas: el id es el de ARCA (no el porcentaje). E y N son líneas exentas o no gravadas.
+const EM_ALIC=[[5,'21%',21],[4,'10,5%',10.5],[6,'27%',27],[8,'5%',5],[9,'2,5%',2.5],[3,'0%',0],['E','Exento',0],['N','No gravado',0]];
+const EM_PCT=Object.fromEntries(EM_ALIC.map(a=>[a[0],a[2]]));
+const EM_TRIB=[[1,'Impuestos nacionales'],[2,'Impuestos provinciales'],[3,'Impuestos municipales'],[4,'Impuestos internos'],[5,'Ingresos Brutos'],[6,'Percepción de IVA'],[7,'Percepción de Ingresos Brutos'],[8,'Percepciones municipales'],[9,'Otras percepciones'],[13,'Percepción de IVA a no categorizado'],[99,'Otros']];
+const EM_TIPOS=[['C',[[11,'Factura C'],[12,'Nota de Débito C'],[13,'Nota de Crédito C']]],['B',[[6,'Factura B'],[7,'Nota de Débito B'],[8,'Nota de Crédito B']]],['A',[[1,'Factura A'],[2,'Nota de Débito A'],[3,'Nota de Crédito A']]]];
+const EM_ASOC_TIPOS=EM_TIPOS.flatMap(g=>g[1]);
+const EM_MONEDAS=[['DOL','Dólar estadounidense'],['060','Euro'],['012','Real']];
+let EM=null;
+const emLinea=()=>({codigo:'',descripcion:'',cantidad:'1',unidadMedida:'unidades',precioUnitario:'',bonifPct:'0',alicuotaIva:5});
+const emTributo=()=>({id:99,descripcion:'',baseImponible:'',alicuota:'',importe:''});
+const emAsoc=()=>({tipo:11,puntoVenta:'',numero:'',fecha:''});
+function emReset(){EM={items:[emLinea()],tributos:[],asoc:[],medios:[],actividades:[]};}
+const emLetra=t=>[1,2,3].includes(+t)?'A':[6,7,8].includes(+t)?'B':'C';
+const esTipoC=t=>emLetra(t)==='C';
+const esNota=t=>[2,3,7,8,12,13].includes(+t);
+// Redondeo a centavos sin el error binario: 38,535 (que en binario es 38,53499...) da 38,54.
+const emR2=x=>Math.round(Number((Number(x)*100).toPrecision(15)))/100;
+// Lee un número como lo escribe la gente: "1234,5", "1.234,56", "1.500" (mil quinientos),
+// "1,234.56" o "0.125". Vacío es 0; lo que no es un número da NaN (emRevisar lo marca).
+function emLeer(v){let s=String(v??'').trim().replace(/\s/g,'');if(!s)return 0;
+  const c=s.lastIndexOf(','),d=s.lastIndexOf('.');
+  if(c>=0&&d>=0)s=c>d?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');
+  else if(c>=0)s=s.indexOf(',')!==c?s.replace(/,/g,''):s.replace(',','.');
+  else if(/^[-+]?[1-9]\d{0,2}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');
+  return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(s)?Number(s):NaN;}
+function emNum(v){const n=emLeer(v);return Number.isFinite(n)?n:0;}
+const emFmt=n=>Number(n||0).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+function emHoy(){const d=new Date(),p=x=>String(x).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;}
+
+/** Importes del comprobante a partir de las líneas y los tributos, según la letra. */
+function emCalcular(tipo){
+  const letra=emLetra(tipo);
+  const lineas=EM.items.map(l=>{const cant=emNum(l.cantidad),pu=emNum(l.precioUnitario),bon=emNum(l.bonifPct);
+    const bruto=cant*pu,ib=emR2(bruto*bon/100),sub=emR2(bruto-ib),alic=letra==='C'?null:l.alicuotaIva;
+    return {l,cant,pu,bon,ib,sub,alic,conIva:letra==='A'?emR2(sub*(1+(EM_PCT[alic]||0)/100)):sub};});
+  let neto=0,iva=0,exento=0,noGravado=0;const grupos=new Map();
+  for(const x of lineas){
+    if(letra==='C'){neto+=x.sub;continue;}
+    if(x.alic==='E'){exento+=x.sub;continue;}
+    if(x.alic==='N'){noGravado+=x.sub;continue;}
+    grupos.set(+x.alic,(grupos.get(+x.alic)||0)+x.sub);
+  }
+  // A: precios sin IVA, el IVA se suma. B: precios finales, el IVA se separa del total de cada alícuota.
+  const alicuotasIva=[];
+  for(const [id,suma] of grupos){const p=EM_PCT[id]||0;
+    const base=letra==='A'?emR2(suma):emR2(suma/(1+p/100)),imp=letra==='A'?emR2(base*p/100):emR2(suma-base);
+    if(base||imp){alicuotasIva.push({id,baseImponible:base,importe:imp});neto+=base;iva+=imp;}}
+  const tributos=EM.tributos.map(t=>({id:+t.id,descripcion:String(t.descripcion||'').trim(),baseImponible:emR2(emNum(t.baseImponible)),alicuota:emNum(t.alicuota),importe:emR2(emNum(t.importe))})).filter(t=>t.importe||t.baseImponible);
+  const trib=emR2(tributos.reduce((a,t)=>a+t.importe,0));
+  neto=emR2(neto);iva=emR2(iva);exento=emR2(exento);noGravado=emR2(noGravado);
+  return {letra,lineas,neto,iva,exento,noGravado,alicuotasIva,tributos,trib,total:emR2(neto+iva+exento+noGravado+trib)};
+}
+
 async function vEmitir(){
   const v=$('#view');const {tenants}=await api('/api/tenants');
+  emReset();
+  const hoy=emHoy();
   const opt=tenants.filter(t=>t.tieneCertificado).map(t=>`<option value="${esc(t.cuit)}">${esc(t.cuit)} — ${esc(t.nombre||'')}</option>`).join('');
+  const tipos=EM_TIPOS.map(([l,ts])=>`<optgroup label="Comprobantes ${l}">${ts.map(([c,n])=>`<option value="${c}">${n}</option>`).join('')}</optgroup>`).join('');
   v.innerHTML=`<h2>Emitir comprobante (WSFEv1)</h2>
-   <div class="card" style="max-width:680px">
-    ${opt?'':'<p class="hint">No hay clientes con certificado cargado. Cargá uno en la pestaña Clientes.</p>'}
-    <div class="f2"><div><label>CUIT emisor</label><select id="e_cuit">${opt}</select></div>
-    <div><label>Punto de venta</label><input id="e_pv" value="1"></div></div>
-    <div class="f3">
-      <div><label>Tipo</label><select id="e_tipo" onchange="recalc()"><option value="11">Factura C</option><option value="6">Factura B</option><option value="1">Factura A</option><option value="13">Nota Crédito C</option><option value="3">Nota Crédito A</option></select></div>
-      <div><label>Concepto</label><select id="e_concepto"><option value="1">Productos</option><option value="2">Servicios</option><option value="3">Ambos</option></select></div>
-      <div><label>Doc receptor</label><select id="e_doctipo"><option value="99">Consumidor final</option><option value="80">CUIT</option><option value="96">DNI</option></select></div>
-    </div>
-    <label>Descripción <span class="hint">qué vendés o qué servicio prestás; sale en el PDF</span></label>
-    <textarea id="e_desc" class="texto" rows="2" maxlength="500" placeholder="Por ejemplo: Honorarios por asesoramiento contable, noviembre"></textarea>
-    <div class="f2"><div><label>Nro doc receptor</label><input id="e_docnro" value="0" class="mono"></div>
-    <div><label id="e_netolbl">Neto gravado</label><input id="e_neto" value="100" class="mono" oninput="recalc()"></div></div>
-    <div class="f3"><div><label>Alícuota IVA</label><select id="e_alic" onchange="recalc()"><option value="5">21%</option><option value="4">10.5%</option><option value="6">5%</option><option value="3">27%</option><option value="9">0%</option></select></div>
-    <div><label>IVA</label><input id="e_iva" class="mono" readonly></div>
-    <div><label>Total</label><input id="e_total" class="mono" readonly></div></div>
-    <div class="f2"><div><label>Condición IVA del receptor</label><select id="e_condiva"><option value="5">Consumidor Final</option><option value="1">Responsable Inscripto</option><option value="6">Monotributo</option><option value="4">Exento</option></select></div>
-    <div><label>Nombre / Razón social del receptor</label><input id="e_recnom" placeholder="Con CUIT: del padrón, si lo dejás vacío"></div></div>
-    <label>Domicilio del receptor</label><input id="e_recdom" placeholder="Con CUIT: del padrón, si lo dejás vacío">
-    <div class="f2"><div><label>Modelo del PDF</label><select id="e_pdfmodelo"><option value="arca">Igual al de ARCA</option><option value="arcanum">Arcanum</option></select></div>
-    <div><label>Nombre del archivo</label><input id="e_pdfnombre" placeholder="El de ARCA: CUIT_TIPO_PV_NUMERO.pdf" oninput="nombrePdfAyuda()"></div></div>
-    <label class="chk" style="margin-top:12px"><input type="checkbox" id="e_contingencia" checked> Si ARCA no responde, dejarlo en cola y emitirlo solo cuando vuelva</label>
+   ${opt?'':'<p class="hint">No hay clientes con certificado cargado. Cargá uno en la pestaña Clientes.</p>'}
+   <div class="card em-card"><h3>Datos de emisión</h3>
+    <div class="f3"><div><label for="e_cuit">CUIT emisor</label><select id="e_cuit" onchange="emCambioEmisor()">${opt}</select></div>
+    <div><label for="e_pv">Punto de venta</label><input id="e_pv" value="1" class="mono" inputmode="numeric"></div>
+    <div><label for="e_tipo">Tipo de comprobante</label><select id="e_tipo" onchange="emCambioTipo()">${tipos}</select></div></div>
+    <div class="f3"><div><label for="e_fecha">Fecha del comprobante</label><input id="e_fecha" type="date" value="${hoy}"></div>
+    <div><label for="e_concepto">Conceptos a incluir</label><select id="e_concepto" onchange="emCambioConcepto()"><option value="1">Productos</option><option value="2">Servicios</option><option value="3">Productos y Servicios</option></select></div>
+    <div><label for="e_ref">Referencia comercial <span class="hint">opcional</span></label><input id="e_ref" maxlength="50" placeholder="Orden de compra, remito…"></div></div>
+    <div id="e_periodo" hidden><div class="f3"><div><label for="e_fdesde">Período facturado desde</label><input id="e_fdesde" type="date" value="${hoy}"></div>
+    <div><label for="e_fhasta">Hasta</label><input id="e_fhasta" type="date" value="${hoy}"></div>
+    <div><label for="e_fvto">Vencimiento para el pago</label><input id="e_fvto" type="date" value="${hoy}"></div></div></div>
+    <label class="chk em-chk" style="margin-top:12px"><input type="checkbox" id="e_mext" onchange="emCambioMoneda()"> Moneda extranjera</label>
+    <div id="e_monbox" hidden><div class="f3"><div><label for="e_moneda">Moneda</label><select id="e_moneda">${EM_MONEDAS.map(([c,n])=>`<option value="${c}">${n} (${c})</option>`).join('')}</select></div>
+    <div><label for="e_cotiz">Cotización</label><div class="em-par"><input id="e_cotiz" class="mono" inputmode="decimal" placeholder="0,00"><button type="button" onclick="emTraerCotizacion()">Traer de ARCA</button></div></div>
+    <div class="em-abajo"><label class="chk em-chk"><input type="checkbox" id="e_mismamon"> El cliente paga en esa moneda</label></div></div></div>
+    <label>Actividades asociadas <span class="hint">las exigen solo algunos regímenes, como el remito electrónico cárnico</span></label>
+    <div id="e_actbox"><button type="button" onclick="emTraerActividades()">Traer mis actividades de ARCA</button></div>
+   </div>
+   <div class="card em-card"><h3>Receptor</h3>
+    <div class="f3"><div><label for="e_condiva">Condición frente al IVA</label><select id="e_condiva" onchange="emCambioCondIva()">${EM_COND_IVA.map(([c,n])=>`<option value="${c}">${n}</option>`).join('')}</select></div>
+    <div><label for="e_doctipo">Tipo de documento</label><select id="e_doctipo" onchange="emCambioDoc()"></select></div>
+    <div><label for="e_docnro">Número de documento</label><input id="e_docnro" value="0" class="mono" inputmode="numeric"></div></div>
+    <div class="f2"><div><label for="e_recnom">Nombre o razón social</label><input id="e_recnom" placeholder="Con CUIT: del padrón, si lo dejás vacío"></div>
+    <div><label for="e_recdom">Domicilio comercial</label><input id="e_recdom" placeholder="Con CUIT: del padrón, si lo dejás vacío"></div></div>
+    <div class="f2"><div><label for="e_email">Email <span class="hint">opcional; queda guardado con el comprobante</span></label><input id="e_email" type="email" autocomplete="off" maxlength="254"></div><div></div></div>
+    <label>Condiciones de venta</label>
+    <div class="em-medios">${EM_VENTA.map(([c,n])=>`<label class="chk em-chk"><input type="checkbox" onchange="emMedio('${c}',this.checked)"> ${n}</label>`).join('')}</div>
+    <label>Comprobantes asociados <span class="hint">obligatorio en notas de crédito y débito: el comprobante que corrigen</span></label>
+    <div id="e_asoc"></div><button type="button" class="ghost em-mas" onclick="emAgregar('asoc')">${I_MAS}Agregar comprobante asociado</button>
+   </div>
+   <div class="card em-card"><h3>Detalle de la operación</h3>
+    <p class="hint" id="e_detayuda"></p>
+    <div id="e_lineas"></div><button type="button" class="ghost em-mas" onclick="emAgregar('items')">${I_MAS}Agregar línea</button>
+    <label>Otros tributos <span class="hint">percepciones, impuestos internos y otros; se suman al total</span></label>
+    <div id="e_tributos"></div><button type="button" class="ghost em-mas" onclick="emAgregar('tributos')">${I_MAS}Agregar tributo</button>
+    <div id="e_totales" class="em-totales"></div>
+   </div>
+   <div class="card em-card"><h3>PDF</h3>
+    <div class="f2"><div><label for="e_pdfmodelo">Modelo del PDF</label><select id="e_pdfmodelo"><option value="arca">Igual al de ARCA</option><option value="arcanum">Arcanum</option></select></div>
+    <div><label for="e_pdfnombre">Nombre del archivo</label><input id="e_pdfnombre" placeholder="El de ARCA: CUIT_TIPO_PV_NUMERO.pdf" oninput="nombrePdfAyuda()"></div></div>
     <p class="hint" id="e_pdfayuda">Vacío = el nombre de ARCA. Podés usar {receptor}, {numero}, {pv}, {letra}, {tipo}, {fecha}, {cuit} y {total}.</p>
+    <label class="chk em-chk" style="margin-top:8px"><input type="checkbox" id="e_contingencia" checked> Si ARCA no responde, dejarlo en cola y emitirlo solo cuando vuelva</label>
     <div class="row" style="margin-top:16px"><button onclick="previsualizar()">Vista previa</button>
     <button class="primary" onclick="emitir()">Emitir y obtener CAE</button></div>
    </div><div id="e_result" style="margin-top:16px"></div>`;
-  recalc();
+  emCambioCondIva();
+  emCambioTipo();
 }
-const ALIC={5:21,4:10.5,6:5,3:27,9:0};
-// Factura y Nota de Crédito C: no discriminan IVA; lo que se escribe es el total.
-const esTipoC=t=>[11,13].includes(+t);
-function recalc(){const tipoC=esTipoC($('#e_tipo').value);
-  $('#e_alic').disabled=tipoC;$('#e_netolbl').textContent=tipoC?'Importe':'Neto gravado';
-  const neto=parseFloat($('#e_neto').value||0);const p=tipoC?0:(ALIC[$('#e_alic').value]||0);const iva=+(neto*p/100).toFixed(2);
-  $('#e_iva').value=iva.toFixed(2);$('#e_total').value=(neto+iva).toFixed(2);}
+function emCambioTipo(){const t=+$('#e_tipo').value,l=emLetra(t);
+  if(esNota(t)&&!EM.asoc.length)EM.asoc.push(emAsoc());
+  $('#e_detayuda').textContent=l==='A'?'Precios sin IVA: a cada línea se le suma el IVA de su alícuota.'
+    :l==='B'?'Precios finales, con el IVA incluido: Arcanum separa el neto y el IVA que pide ARCA.'
+    :'Precios finales: los comprobantes C no discriminan IVA.';
+  emPintar();}
+function emCambioConcepto(){$('#e_periodo').hidden=+$('#e_concepto').value===1;}
+function emCambioMoneda(){$('#e_monbox').hidden=$('#e_mext').checked!==true;}
+function emCambioCondIva(){const c=+$('#e_condiva').value,docs=emDocsPara(c),v=String($('#e_doctipo').value);
+  const sel=v!==''&&docs.includes(+v)?+v:docs[0];
+  $('#e_doctipo').innerHTML=docs.map(d=>`<option value="${d}"${d===sel?' selected':''}>${emDocNombre(d,c)}</option>`).join('');
+  $('#e_doctipo').value=String(sel);emCambioDoc();}
+// Documento 99 ("sin identificar" o "Doc. (Otro)"): ARCA espera el número en 0.
+function emCambioDoc(){const sin=+$('#e_doctipo').value===99,n=$('#e_docnro');
+  n.disabled=sin;if(sin)n.value='0';else if(String(n.value)==='0')n.value='';}
+function emCambioEmisor(){EM.actividades=[];$('#e_actbox').innerHTML='<button type="button" onclick="emTraerActividades()">Traer mis actividades de ARCA</button>';}
+function emMedio(c,on){EM.medios=EM.medios.filter(x=>x!==c);if(on)EM.medios.push(c);}
+function emActividad(id,on){EM.actividades=EM.actividades.filter(x=>x!==id);if(on)EM.actividades.push(id);}
+async function emTraerActividades(){const box=$('#e_actbox');box.innerHTML='<p class="hint">Consultando a ARCA…</p>';
+  try{const r=await api('/api/wsfev1/parametros/actividades?cuit='+encodeURIComponent($('#e_cuit').value));
+    const acts=(r.valores||[]).map(a=>({id:Number(a.Id),desc:a.Desc||'',orden:Number(a.Orden)||0})).sort((a,b)=>a.orden-b.orden);
+    EM.actividades=[];
+    box.innerHTML=acts.length?`<div class="em-medios">${acts.map(a=>`<label class="chk em-chk"><input type="checkbox" onchange="emActividad(${a.id},this.checked)"> <span class="mono">${a.id}</span> ${esc(a.desc)}</label>`).join('')}</div>`
+      :'<p class="hint">ARCA no tiene actividades cargadas para este CUIT.</p>';
+  }catch(e){box.innerHTML=`<p class="hint">No se pudieron traer: ${esc(e.message)}</p><button type="button" onclick="emTraerActividades()">Reintentar</button>`;}}
+async function emTraerCotizacion(){
+  try{const r=await api(`/api/wsfev1/cotizacion?cuit=${encodeURIComponent($('#e_cuit').value)}&moneda=${encodeURIComponent($('#e_moneda').value)}`);
+    $('#e_cotiz').value=String(r.cotizacion).replace('.',',');toast('Cotización de ARCA'+(r.fecha?' del '+String(r.fecha).replace(/^(\d{4})(\d{2})(\d{2})$/,'$3/$2/$1'):''));
+  }catch(e){toast(e.message,true);}}
+
+function emColumnas(l){
+  const c=[['codigo','Código','86px'],['descripcion','Producto / Servicio','minmax(160px,3fr)',1],['cantidad','Cant.','70px'],
+    ['unidadMedida','U. Medida','minmax(108px,1.2fr)'],['precioUnitario',l==='A'?'Precio unit. sin IVA':'Precio unitario','minmax(96px,1.1fr)'],['bonifPct','% Bonif.','64px']];
+  if(l!=='A')c.push(['_ib','Imp. bonif.','minmax(78px,.9fr)']);
+  if(l!=='C')c.push(['alicuotaIva','Alícuota IVA','100px']);
+  c.push(['_st','Subtotal','minmax(88px,1fr)']);
+  if(l==='A')c.push(['_sc','Subtotal c/IVA','minmax(96px,1fr)']);
+  return c;}
+function emCampo(it,i,k,n){
+  const al=`aria-label="${n} de la línea ${i+1}"`,on=`oninput="emSet('items',${i},'${k}',this.value)"`;
+  if(k==='descripcion')return `<textarea class="texto" rows="1" maxlength="200" ${al} ${on}>${esc(it.descripcion)}</textarea>`;
+  if(k==='unidadMedida')return `<select ${al} onchange="emSet('items',${i},'unidadMedida',this.value)">${EM_UNIDADES.map(u=>`<option${u===it.unidadMedida?' selected':''}>${esc(u)}</option>`).join('')}</select>`;
+  if(k==='alicuotaIva')return `<select ${al} onchange="emSet('items',${i},'alicuotaIva',this.value)">${EM_ALIC.map(([id,t])=>`<option value="${id}"${String(id)===String(it.alicuotaIva)?' selected':''}>${t}</option>`).join('')}</select>`;
+  if(k[0]==='_')return `<output id="em${k}_${i}" class="mono em-calc">0,00</output>`;
+  const num=k!=='codigo';
+  return `<input${num?' class="mono" inputmode="decimal"':''} maxlength="${num?20:30}" value="${esc(it[k])}" ${al} ${on}>`;}
+/** Pinta una lista editable: encabezado (en pantalla ancha) y una grilla por fila con su botón de quitar. */
+function emFilas(cont,cols,filas,lista){
+  const gtc=cols.map(c=>c[2]).join(' ')+' 36px';
+  $(cont).innerHTML=!filas.length?'':`<div class="em-fila em-head" style="grid-template-columns:${gtc}">${cols.map(c=>`<span>${c[1]}</span>`).join('')}<span></span></div>`
+    +filas.map((celdas,i)=>`<div class="em-fila" style="grid-template-columns:${gtc}">${celdas.map((h,j)=>`<div class="em-c${cols[j][3]?' em-ancha':''}"><span class="em-l">${cols[j][1]}</span>${h}</div>`).join('')}<div class="em-c em-xc">${lista==='items'&&EM.items.length===1?'':`<button type="button" class="ghost em-x" aria-label="Quitar la fila ${i+1}" onclick="emQuitar('${lista}',${i})">${I_X}</button>`}</div></div>`).join('');}
+function emPintarLineas(){const cols=emColumnas(emLetra($('#e_tipo').value));
+  emFilas('#e_lineas',cols,EM.items.map((it,i)=>cols.map(([k,n])=>emCampo(it,i,k,n))),'items');}
+function emPintarTributos(){
+  const cols=[['id','Tipo','minmax(150px,1.4fr)'],['descripcion','Detalle','minmax(130px,1.6fr)'],['baseImponible','Base imponible','minmax(100px,1fr)'],['alicuota','Alícuota %','84px'],['importe','Importe','minmax(100px,1fr)']];
+  emFilas('#e_tributos',cols,EM.tributos.map((t,i)=>cols.map(([k,n])=>{const al=`aria-label="${n} del tributo ${i+1}"`;
+    if(k==='id')return `<select ${al} onchange="emSet('tributos',${i},'id',this.value)">${EM_TRIB.map(([id,nn])=>`<option value="${id}"${+t.id===id?' selected':''}>${nn}</option>`).join('')}</select>`;
+    return `<input${k==='descripcion'?' maxlength="80"':' class="mono" inputmode="decimal" maxlength="20"'}${k==='importe'?` id="emt_imp_${i}"`:''} value="${esc(t[k])}" ${al} oninput="emSet('tributos',${i},'${k}',this.value)">`;})),'tributos');}
+function emPintarAsoc(){
+  const cols=[['tipo','Tipo','minmax(160px,1.6fr)'],['puntoVenta','Punto de venta','minmax(90px,1fr)'],['numero','Número','minmax(100px,1fr)'],['fecha','Fecha (opcional)','minmax(130px,1fr)']];
+  emFilas('#e_asoc',cols,EM.asoc.map((a,i)=>cols.map(([k,n])=>{const al=`aria-label="${n} del comprobante asociado ${i+1}"`;
+    if(k==='tipo')return `<select ${al} onchange="emSet('asoc',${i},'tipo',this.value)">${EM_ASOC_TIPOS.map(([c,nn])=>`<option value="${c}"${+a.tipo===c?' selected':''}>${nn}</option>`).join('')}</select>`;
+    if(k==='fecha')return `<input type="date" value="${esc(a.fecha)}" ${al} onchange="emSet('asoc',${i},'fecha',this.value)">`;
+    return `<input class="mono" inputmode="numeric" maxlength="8" value="${esc(a[k])}" ${al} oninput="emSet('asoc',${i},'${k}',this.value)">`;})),'asoc');}
+function emPintar(){emPintarLineas();emPintarTributos();emPintarAsoc();recalc();}
+function emAgregar(lista){if(!EM)emReset();EM[lista].push(lista==='items'?emLinea():lista==='tributos'?emTributo():emAsoc());emPintar();}
+function emQuitar(lista,i){EM[lista].splice(i,1);if(lista==='items'&&!EM.items.length)EM.items.push(emLinea());emPintar();}
+function emSet(lista,i,k,v){const x=EM[lista][i];if(!x)return;x[k]=v;
+  // Tributo: con base y alícuota, el importe sale solo (se puede corregir a mano).
+  if(lista==='tributos'&&(k==='baseImponible'||k==='alicuota')){const imp=emR2(emNum(x.baseImponible)*emNum(x.alicuota)/100);x.importe=imp?String(imp):'';const e=$('#emt_imp_'+i);if(e)e.value=x.importe;}
+  recalc();}
+function recalc(){if(!EM)emReset();const c=emCalcular($('#e_tipo').value);
+  // Cada letra muestra columnas distintas: solo se escribe en las que existen.
+  const pon=(id,v)=>{const e=$(id);if(e)e.textContent=emFmt(v);};
+  c.lineas.forEach((x,i)=>{pon('#em_ib_'+i,x.ib);pon('#em_st_'+i,x.sub);pon('#em_sc_'+i,x.conIva);});
+  const fila=(n,v,f)=>`<div class="em-tot${f?' fuerte':''}"><span>${n}</span><b class="mono">$ ${emFmt(v)}</b></div>`;
+  const h=c.letra==='C'?fila('Subtotal',c.neto):fila('Importe neto gravado',c.neto)+c.alicuotasIva.map(a=>fila('IVA '+EM_ALIC.find(x=>x[0]===a.id)[1],a.importe)).join('')
+    +(c.exento?fila('Importe exento',c.exento):'')+(c.noGravado?fila('Importe no gravado',c.noGravado):'');
+  $('#e_totales').innerHTML=h+fila('Importe otros tributos',c.trib)+fila('Importe total',c.total,true);
+  return c;}
+/** Lo que ARCA rechazaría o que seguro es un error de tipeo. Si hay algo, no se manda nada. */
+function emRevisar(c){const p=[],mal=v=>Number.isNaN(emLeer(v)),entero=v=>{const n=emLeer(v);return Number.isInteger(n)&&n>0;};
+  if(!entero($('#e_pv').value))p.push('Falta el punto de venta (un número mayor a 0).');
+  EM.items.forEach((l,i)=>{const n='Línea '+(i+1),x=c.lineas[i];
+    for(const [k,nom] of [['cantidad','la cantidad'],['precioUnitario','el precio'],['bonifPct','la bonificación']])
+      if(mal(l[k]))p.push(`${n}: ${nom} "${String(l[k])}" no es un número.`);
+    if(x.cant<0||x.pu<0)p.push(n+': la cantidad y el precio no pueden ser negativos. Para restar, emití una nota de crédito.');
+    if(x.bon<0||x.bon>100)p.push(n+': la bonificación tiene que estar entre 0 y 100%.');});
+  EM.tributos.forEach((t,i)=>{const n='Tributo '+(i+1);
+    for(const k of ['baseImponible','alicuota','importe'])if(mal(t[k]))p.push(`${n}: "${String(t[k])}" no es un número.`);
+    if(emNum(t.baseImponible)<0||emNum(t.alicuota)<0||emNum(t.importe)<0)p.push(n+': los importes no pueden ser negativos.');});
+  if(!p.length&&!(c.total>0))p.push('Cargá al menos una línea con importe: el total da 0.');
+  const dt=+$('#e_doctipo').value,dn=String($('#e_docnro').value||'').trim();
+  if(dt!==99&&(!dn||/^0+$/.test(dn)))p.push('Falta el número de documento del receptor.');
+  let asociados=0;
+  EM.asoc.forEach((a,i)=>{if(!String(a.numero).trim()&&!String(a.puntoVenta).trim())return;asociados++;
+    if(!entero(a.puntoVenta))p.push(`Comprobante asociado ${i+1}: falta el punto de venta.`);
+    if(!entero(a.numero))p.push(`Comprobante asociado ${i+1}: falta el número.`);});
+  if(esNota($('#e_tipo').value)&&!asociados)p.push('Las notas de crédito y débito necesitan el comprobante asociado que corrigen.');
+  if($('#e_mext').checked===true&&!(emLeer($('#e_cotiz').value)>0))p.push('Falta la cotización de la moneda extranjera (o no es un número). Podés traerla de ARCA.');
+  return p;}
+/** Si la revisión encuentra algo, lo muestra y devuelve true: no se llama a la API. */
+function emFrenar(){const p=emRevisar(recalc());if(!p.length)return false;
+  $('#e_result').innerHTML=`<div class="card"><span class="tag no">CON PROBLEMAS</span> <span class="hint">No se mandó nada a ARCA.</span><ul>${p.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+  return true;}
 function cuerpoEmision(){
-  const tipo=+$('#e_tipo').value,tipoC=esTipoC(tipo),alic=+$('#e_alic').value;
-  const neto=parseFloat($('#e_neto').value||0),iva=tipoC?0:parseFloat($('#e_iva').value||0),total=+(neto+iva).toFixed(2);
-  const body={cuit:$('#e_cuit').value,puntoVenta:+$('#e_pv').value,tipoComprobante:tipo,concepto:+$('#e_concepto').value,
-    tipoDocReceptor:+$('#e_doctipo').value,nroDocReceptor:$('#e_docnro').value,condicionIvaReceptor:+$('#e_condiva').value,
-    importeNeto:neto,importeIva:iva,importeTotal:total,
-    alicuotasIva:tipoC?[]:[{id:alic,baseImponible:neto,importe:iva}],
+  if(!EM)emReset();
+  const tipo=+$('#e_tipo').value,c=recalc(),concepto=+$('#e_concepto').value;
+  const body={cuit:$('#e_cuit').value,puntoVenta:+$('#e_pv').value,tipoComprobante:tipo,concepto,fecha:$('#e_fecha').value||undefined,
+    tipoDocReceptor:+$('#e_doctipo').value,nroDocReceptor:String($('#e_docnro').value||'').trim()||'0',condicionIvaReceptor:+$('#e_condiva').value,
+    importeNeto:c.neto,importeIva:c.iva,importeExento:c.exento,importeNoGravado:c.noGravado,importeTributos:c.trib,importeTotal:c.total,
+    alicuotasIva:c.alicuotasIva,
     receptorNombre:$('#e_recnom').value.trim()||undefined,receptorDomicilio:$('#e_recdom').value.trim()||undefined,
     pdf:{modelo:$('#e_pdfmodelo').value,nombreArchivo:$('#e_pdfnombre').value.trim()||undefined},
-    contingencia:$('#e_contingencia').checked};
-  // La descripción no viaja a ARCA (WSFEv1 no la recibe): va como una línea de detalle para el PDF.
-  // A discrimina IVA y su línea va por el neto; B y C muestran precios finales, por el total.
-  const desc=$('#e_desc').value.trim();
-  if(desc){const base=[1,3].includes(tipo)?neto:total;
-    body.items=[{descripcion:desc,cantidad:1,unidadMedida:'unidades',precioUnitario:base,subtotal:base}];}
+    contingencia:$('#e_contingencia').checked===true};
+  if(c.tributos.length)body.tributos=c.tributos;
+  // Las líneas no viajan a ARCA (WSFEv1 no las recibe): van al PDF. Se mandan las que tienen algo.
+  const items=c.lineas.filter(x=>String(x.l.descripcion||'').trim()||x.sub).map(x=>{const it={},cod=String(x.l.codigo||'').trim();
+    if(cod)it.codigo=cod;
+    Object.assign(it,{descripcion:String(x.l.descripcion||'').trim(),cantidad:x.cant,unidadMedida:x.l.unidadMedida||'unidades',precioUnitario:x.pu,bonifPct:x.bon,importeBonificacion:x.ib,subtotal:x.sub});
+    if(c.letra!=='C')it.alicuotaIva=/^\d+$/.test(String(x.alic))?+x.alic:x.alic;
+    if(c.letra==='A')it.subtotalConIva=x.conIva;
+    return it;});
+  if(items.length)body.items=items;
+  if(concepto!==1)Object.assign(body,{fechaServicioDesde:$('#e_fdesde').value,fechaServicioHasta:$('#e_fhasta').value,fechaVtoPago:$('#e_fvto').value});
+  if($('#e_mext').checked===true){body.moneda=$('#e_moneda').value;body.cotizacion=emNum($('#e_cotiz').value);body.pagaEnMonedaExtranjera=$('#e_mismamon').checked===true;}
+  const asoc=EM.asoc.filter(a=>String(a.numero).trim()).map(a=>{const o={tipo:+a.tipo,puntoVenta:+a.puntoVenta,numero:+a.numero};if(a.fecha)o.fecha=a.fecha;return o;});
+  if(asoc.length)body.comprobantesAsociados=asoc;
+  if(EM.medios.length)body.condicionesVenta=EM_VENTA.map(x=>x[0]).filter(x=>EM.medios.includes(x));
+  const ref=$('#e_ref').value.trim();if(ref)body.referenciaComercial=[ref];
+  if(EM.actividades.length)body.actividades=EM.actividades.slice();
+  const mail=$('#e_email').value.trim();if(mail)body.receptorEmail=mail;
   // Clave de idempotencia por formulario: un doble clic o un reintento no saca dos CAE.
   if(!window._idemEmitir)window._idemEmitir='ui-'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
   body.idempotencyKey=window._idemEmitir;
@@ -707,6 +931,7 @@ function cuerpoEmision(){
 function nombrePdfAyuda(){const v=$('#e_pdfnombre').value.trim();
   $('#e_pdfayuda').textContent=v?'Ejemplo: '+v.replace(/\{receptor\}/g,'CLIENTE SA').replace(/\{numero\}/g,'00000195').replace(/\{pv\}/g,'00001').replace(/\{letra\}/g,'C').replace(/\{tipo\}/g,'011').replace(/\{fecha\}/g,'2026-11-20').replace(/\{cuit\}/g,$('#e_cuit').value||'20111111112').replace(/\{total\}/g,'1000.00')+(/\.pdf$/i.test(v)?'':'.pdf'):'Vacío = el nombre de ARCA. Podés usar {receptor}, {numero}, {pv}, {letra}, {tipo}, {fecha}, {cuit} y {total}.';}
 async function previsualizar(){
+  if(emFrenar())return;
   $('#e_result').innerHTML='<p class="hint">Revisando con ARCA…</p>';
   try{const {vistaPrevia:p}=await api('/api/wsfev1/comprobantes/vista-previa',{method:'POST',body:JSON.stringify(cuerpoEmision())});
     const li=a=>a.map(x=>`<li>${esc(x)}</li>`).join('');
@@ -723,6 +948,7 @@ async function previsualizar(){
   }catch(e){$('#e_result').innerHTML=`<div class="card"><span class="tag no">ERROR</span><p>${esc(e.message)}</p></div>`;}
 }
 async function emitir(){
+  if(emFrenar())return;
   const body=cuerpoEmision();
   $('#e_result').innerHTML='<p class="hint">Emitiendo…</p>';
   try{ const r=await api('/api/wsfev1/comprobantes',{method:'POST',body:JSON.stringify(body)});

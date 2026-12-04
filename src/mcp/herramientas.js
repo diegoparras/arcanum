@@ -648,9 +648,37 @@ const vistaPreviaTool = {
       concepto: { type: 'integer', enum: [1, 2, 3], description: '1 productos, 2 servicios, 3 ambos. Por defecto 1.' },
       tipoDocReceptor: { type: 'integer', description: '80 CUIT, 86 CUIL, 96 DNI, 99 consumidor final sin identificar.' },
       nroDocReceptor: { type: 'string', description: 'Numero de documento del receptor ("0" si es consumidor final sin identificar).' },
-      condicionIvaReceptor: { type: 'integer', description: '1 Responsable Inscripto, 4 Exento, 5 Consumidor Final, 6 Monotributo. Si falta y el receptor es CUIT, se sugiere segun el padron.' },
+      condicionIvaReceptor: { type: 'integer', description: '1 Responsable Inscripto, 4 Exento, 5 Consumidor Final, 6 Monotributo, 7 No categorizado, 8 Proveedor del exterior, 9 Cliente del exterior, 10 IVA liberado, 13 Monotributista social, 15 IVA no alcanzado, 16 Monotributo trabajador independiente promovido. Si falta y el receptor es CUIT, se sugiere segun el padron.' },
       receptorNombre: { type: 'string', description: 'Opcional. Nombre o razon social del receptor (para el PDF). Con CUIT, si falta se toma del padron.' },
       receptorDomicilio: { type: 'string', description: 'Opcional. Domicilio del receptor (para el PDF). Con CUIT, si falta se toma del padron.' },
+      receptorEmail: { type: 'string', description: 'Opcional. Email del receptor; se guarda con el comprobante.' },
+      condicionesVenta: {
+        type: 'array',
+        description: 'Opcional. Condiciones de venta (salen en el PDF); se pueden marcar varias.',
+        items: { type: 'string', enum: ['contado', 'tarjeta_debito', 'tarjeta_credito', 'cuenta_corriente', 'cheque', 'transferencia', 'otra', 'otros_medios_electronicos'] },
+      },
+      referenciaComercial: { type: 'array', items: { type: 'string' }, description: 'Opcional. Referencias comerciales (orden de compra, remito...), hasta 50 caracteres cada una. Salen en el PDF.' },
+      actividades: { type: 'array', items: { type: 'integer' }, description: 'Opcional. Codigos de actividad del emisor (ej. 960990) para "Actividades asociadas"; ARCA los exige en algunos regimenes. Viajan a ARCA.' },
+      items: {
+        type: 'array',
+        description: 'Opcional. Lineas de detalle para el PDF (ARCA no las recibe en WSFEv1). En A, subtotal sin IVA; en B y C, precio final. Tienen que sumar lo facturado.',
+        items: {
+          type: 'object',
+          properties: {
+            codigo: { type: 'string' }, descripcion: { type: 'string' }, cantidad: { type: 'number' },
+            unidadMedida: { type: 'string', description: 'Texto de la unidad, como en RCEL (unidades, kilogramos, metros, litros, otras unidades...). Lista completa en catalogos_facturacion.' },
+            precioUnitario: { type: 'number' }, bonifPct: { type: 'number', description: '% de bonificacion.' }, importeBonificacion: { type: 'number' },
+            subtotal: { type: 'number' }, alicuotaIva: { type: ['integer', 'string'], description: 'A y B: id de alicuota (5 = 21%...), "E" exento o "N" no gravado.' },
+            subtotalConIva: { type: 'number', description: 'Solo A.' },
+          },
+          required: ['descripcion', 'subtotal'],
+        },
+      },
+      tributos: {
+        type: 'array',
+        description: 'Opcional. Otros tributos (percepciones, impuestos internos...). id: 1 nacionales, 2 provinciales, 3 municipales, 4 internos, 5 IIBB, 6 percepcion IVA, 7 percepcion IIBB, 8 percepciones municipales, 9 otras percepciones, 13 percepcion IVA a no categorizado, 99 otros. Su suma va en importeTributos.',
+        items: { type: 'object', properties: { id: { type: 'integer' }, descripcion: { type: 'string' }, baseImponible: { type: 'number' }, alicuota: { type: 'number' }, importe: { type: 'number' } }, required: ['id', 'baseImponible', 'alicuota', 'importe'] },
+      },
       fecha: { type: 'string', description: 'Opcional. AAAA-MM-DD; por defecto hoy.' },
       importeNeto: { type: 'number', description: 'Neto gravado. En comprobantes C, el total.' },
       importeIva: { type: 'number', description: 'IVA total (0 en comprobantes C).' },
@@ -660,7 +688,7 @@ const vistaPreviaTool = {
       importeTotal: { type: 'number', description: 'Total del comprobante.' },
       alicuotasIva: {
         type: 'array',
-        description: 'IVA por alicuota (A y B). id: 5 = 21%, 4 = 10,5%, 6 = 5%, 3 = 27%, 8 = 2,5%, 9 = 0%.',
+        description: 'IVA por alicuota (A y B). id: 5 = 21%, 4 = 10,5%, 6 = 27%, 8 = 5%, 9 = 2,5%, 3 = 0%.',
         items: { type: 'object', properties: { id: { type: 'integer' }, baseImponible: { type: 'number' }, importe: { type: 'number' } }, required: ['id', 'baseImponible', 'importe'] },
       },
       comprobantesAsociados: {
@@ -673,6 +701,7 @@ const vistaPreviaTool = {
       fechaVtoPago: { type: 'string' },
       moneda: { type: 'string', description: 'PES por defecto. DOL, 060 (euro), etc.' },
       cotizacion: { type: 'number', description: 'Obligatoria si la moneda no es PES.' },
+      pagaEnMonedaExtranjera: { type: 'boolean', description: 'Con moneda extranjera: true si el cliente paga en esa misma moneda (CanMisMonExt = S).' },
       idempotencyKey: { type: 'string', description: 'Opcional. Si ya se emitio uno con esta clave, se avisa.' },
       cuit_emisor: { type: 'string', description: 'CUIT emisor con certificado en Arcanum. Opcional si hay uno solo.' },
     },
@@ -686,6 +715,31 @@ const vistaPreviaTool = {
     delete inv.cuit_emisor;
     if (inv.tipoDocReceptor === 80 && inv.nroDocReceptor) ctx.cuitConsultado = tenants.normalizeCuit(inv.nroDocReceptor);
     return vistaPrevia.vistaPrevia(emisor, inv);
+  },
+};
+
+// ---------- catalogos_facturacion ----------
+const catalogosTool = {
+  nombre: 'catalogos_facturacion',
+  titulo: 'Catalogos para facturar (unidades, condiciones de venta, documentos)',
+  descripcion:
+    'Los catalogos que usa RCEL al facturar y que vista_previa_comprobante acepta: unidades de medida, condiciones de venta, '
+    + 'condiciones frente al IVA del receptor con los documentos que admite cada una, alicuotas de IVA (id de ARCA y porcentaje) '
+    + 'y tipos de otros tributos. Con "cuit_emisor" agrega sus actividades segun ARCA (FEParamGetActividades). Solo lectura.',
+  esquema: {
+    type: 'object',
+    properties: { cuit_emisor: { type: 'string', description: 'Opcional. CUIT emisor con certificado en Arcanum, para traer sus actividades.' } },
+    additionalProperties: false,
+  },
+  async ejecutar(args, ctx) {
+    const out = require('../services/datosOperacion').catalogos();
+    if (args.cuit_emisor) {
+      const emisor = await resolverEmisor(ctx, args.cuit_emisor);
+      ctx.cuit = emisor;
+      const filas = await wsfev1.getParams(emisor, 'actividades');
+      out.actividades = filas.map((a) => ({ id: Number(a.Id), orden: Number(a.Orden), descripcion: a.Desc || null }));
+    }
+    return out;
   },
 };
 
@@ -1119,7 +1173,7 @@ function crearHerramientasFactorum({ factorum } = {}) {
 
 const HERRAMIENTAS = [
   padronTool, comprobanteTool, ultimoTool, puntosTool, estadoTool,
-  riesgoTool, recientesTool, ventanillaTool, certTool, vistaPreviaTool,
+  riesgoTool, recientesTool, ventanillaTool, certTool, vistaPreviaTool, catalogosTool,
   misComprobantesTool, listarDescargadosTool, topesMonotributoTool, constatacionTool, colaTool,
   ...crearHerramientasFactorum(),
   ...require('./herramientasFiscales').crearHerramientasFiscales({ ayudas: { cuit11, error, resolverEmisor, fechaIso, TIPOS } }),

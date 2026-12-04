@@ -283,7 +283,8 @@ Arcanum necesita su **URL pública**: `ARCANUM_PUBLIC_URL` o el menú **Suite Es
 | `riesgo_fiscal` | Semáforo que cruza padrón y base de apócrifos |
 | `comunicaciones_ventanilla` | Comunicaciones de e-Ventanilla (sin marcarlas como leídas) |
 | `vencimiento_certificado` | Hasta cuándo sirve cada certificado |
-| `vista_previa_comprobante` | Revisa un comprobante sin emitirlo |
+| `vista_previa_comprobante` | Revisa un comprobante sin emitirlo, con líneas, tributos y los datos de RCEL |
+| `catalogos_facturacion` | Unidades de medida, condiciones de venta, documentos por condición frente al IVA y actividades del emisor |
 | `mis_comprobantes` · `listar_comprobantes_descargados` | Resumen y listado paginado de lo bajado de Mis Comprobantes |
 | `topes_monotributo` · `constatacion_recibidos` | Monotributo y constatación de recibidos |
 | `facturas_recibidas` · `factura_recibida` · `resumen_facturas_recibidas` · `verificar_factura` | Facturas recibidas (con Factorum) |

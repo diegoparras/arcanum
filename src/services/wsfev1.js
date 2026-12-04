@@ -141,6 +141,13 @@ function buildCbtesAsoc(list) {
   return `<ar:CbtesAsoc>${items}</ar:CbtesAsoc>`;
 }
 
+// Actividades asociadas (RCEL: "Obligatorio segun regimen especifico"). Van al final de FEDetRequest.
+function buildActividades(list) {
+  const ids = require('./datosOperacion').normalizarActividades(list);
+  if (!ids.length) return '';
+  return `<ar:Actividades>${ids.map((id) => `<ar:Actividad><ar:Id>${id}</ar:Id></ar:Actividad>`).join('')}</ar:Actividades>`;
+}
+
 // Validacion previa: que los importes cierren antes de molestar a ARCA.
 function validarImportes(inv) {
   const n = (x) => Number(x || 0);
@@ -150,6 +157,15 @@ function validarImportes(inv) {
   const exento = n(inv.importeExento);
   const noGrav = n(inv.importeNoGravado);
   const total = n(inv.importeTotal);
+  // ARCA no acepta importes negativos (una devolución es una nota de crédito, no una línea en menos).
+  const negativos = Object.entries({ importeNeto: neto, importeIva: iva, importeTributos: trib, importeExento: exento, importeNoGravado: noGrav, importeTotal: total })
+    .filter(([, v]) => v < 0).map(([k]) => k);
+  (Array.isArray(inv.alicuotasIva) ? inv.alicuotasIva : []).forEach((a, i) => {
+    if (n(a && a.baseImponible) < 0 || n(a && a.importe) < 0) negativos.push(`alicuotasIva[${i}]`);
+  });
+  if (negativos.length) {
+    throw new SoapError(`Los importes no pueden ser negativos (${negativos.join(', ')}). Para restar, emití una nota de crédito.`, 422);
+  }
   const suma = +(neto + iva + trib + exento + noGrav).toFixed(2);
   if (Math.abs(suma - total) > 0.01) {
     throw new SoapError(
@@ -165,7 +181,7 @@ function validarImportes(inv) {
   }
   // Moneda extranjera: la cotizacion es obligatoria y > 0 (ARCA la valida).
   if (String(inv.moneda || 'PES') !== 'PES' && !(Number(inv.cotizacion) > 0)) {
-    throw new SoapError('Para moneda extranjera hay que informar `cotizacion` (> 0). Consultala en /api/wsfev1/parametros/cotizacion.', 422);
+    throw new SoapError('Para moneda extranjera hay que informar `cotizacion` (> 0). Consultala en /api/wsfev1/cotizacion?cuit=&moneda=.', 422);
   }
 }
 
@@ -217,6 +233,8 @@ async function authorizeInvoice(cuit, inv) {
 
   validarImportes(inv);
   if (inv.pdf) require('./pdf').preferencias(inv.pdf); // validar ANTES de pedir el CAE
+  const extras = require('./datosOperacion').extrasOperacion(inv); // idem: condiciones de venta, actividades, email
+  inv = { ...inv, ...extras };
 
   const ptoVta = parseInt(inv.puntoVenta, 10);
   const tipoCbte = parseInt(inv.tipoComprobante, 10);
@@ -278,6 +296,7 @@ function armarFeCAEReq(inv, { ptoVta, tipoCbte, concepto, numero, cbteFecha, cae
     buildCbtesAsoc(inv.comprobantesAsociados) +
     buildTributos(inv.tributos) +
     buildAlicuotas(inv.alicuotasIva) +
+    buildActividades(inv.actividades) +
     // CAEA (FECAEARegInformativo): FECAEADetRequest = FEDetRequest + CAEA + CbteFchHsGen.
     (caea ? `<ar:CAEA>${escapeXml(caea)}</ar:CAEA><ar:CbteFchHsGen>${escapeXml(fchHsGen || '')}</ar:CbteFchHsGen>` : '') +
     `</ar:${caea ? 'FECAEADetRequest' : 'FECAEDetRequest'}></ar:FeDetReq>`;
@@ -391,6 +410,11 @@ async function emitir(cuit, inv, { ptoVta, tipoCbte, concepto, idem }) {
     receptorNombre: inv.receptorNombre || inv.razonSocialReceptor || null,
     receptorDomicilio: inv.receptorDomicilio || null,
     condicionVenta: inv.condicionVenta || null,
+    // 2.8.10: los datos de la operacion de RCEL (las actividades tambien van a ARCA).
+    actividades: Array.isArray(inv.actividades) ? inv.actividades : [],
+    referenciaComercial: Array.isArray(inv.referenciaComercial) ? inv.referenciaComercial : [],
+    receptorEmail: inv.receptorEmail || null,
+    comprobantesAsociados: Array.isArray(inv.comprobantesAsociados) ? inv.comprobantesAsociados : [],
     fechaServicioDesde: inv.fechaServicioDesde || null,
     fechaServicioHasta: inv.fechaServicioHasta || null,
     fechaVtoPago: inv.fechaVtoPago || null,
@@ -559,7 +583,22 @@ const PARAMS = {
   monedas: { method: 'FEParamGetTiposMonedas', item: 'Moneda' },
   tiposTributo: { method: 'FEParamGetTiposTributos', item: 'TributoTipo' },
   puntosVenta: { method: 'FEParamGetPtosVenta', item: 'PtoVenta' },
+  actividades: { method: 'FEParamGetActividades', item: 'ActividadesTipo' },
 };
+
+/** Cotizacion oficial de una moneda (FEParamGetCotizacion): { moneda, cotizacion, fecha }. */
+async function cotizacion(cuit, moneda) {
+  const mon = String(moneda || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{3}$/.test(mon) || mon === 'PES') throw new SoapError('"moneda" va con el codigo de ARCA de 3 caracteres, distinto de PES (ej. DOL, 060).', 400);
+  return withTokenRetry(normalizeCuit(cuit), SERVICE, config.env, async () => {
+    const inner = await auth(cuit);
+    const result = await call('FEParamGetCotizacion', `${inner}<ar:MonId>${escapeXml(mon)}</ar:MonId>`);
+    const errors = collectErrors(result);
+    if (errors.length) throw new SoapError(errors[0].message, 422, { errors });
+    const r = result?.ResultGet || {};
+    return { moneda: r.MonId || mon, cotizacion: Number(r.MonCotiz), fecha: r.FchCotiz || null };
+  });
+}
 
 async function getParams(cuit, name) {
   const p = PARAMS[name];
@@ -621,6 +660,8 @@ async function hayVuelo(cuit, idem) {
 
 module.exports = {
   armarFeCAEReq,
+  cotizacion,
+  PARAMS,
   registrarAdoptado,
   hayVuelo,
   caeaConsultar,

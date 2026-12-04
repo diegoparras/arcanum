@@ -57,6 +57,7 @@ const INV = {
   alicuotasIva: [{ id: 5, baseImponible: 1000, importe: 210 }],
   tributos: [{ id: 99, descripcion: 'Percepcion', baseImponible: 1000, alicuota: 12.1, importe: 121 }],
   comprobantesAsociados: [{ tipo: 1, puntoVenta: 3, numero: 10, cuit: '20314159269', fecha: '2026-11-01' }],
+  actividades: [960990, 620100],
 };
 
 test('FECAESolicitar respeta el WSDL real (nombres y orden)', () => {
@@ -68,6 +69,7 @@ test('FECAESolicitar respeta el WSDL real (nombres y orden)', () => {
   assert.strictEqual(det.nombre, 'FECAEDetRequest');
   assert.ok(det.hijos.some((n) => n.nombre === 'CbteFch'));
   assert.ok(det.hijos.some((n) => n.nombre === 'Iva'));
+  assert.strictEqual(det.hijos[det.hijos.length - 1].nombre, 'Actividades');
 });
 
 test('la cabecera lleva CantReg, PtoVta y CbteTipo', () => {

@@ -100,7 +100,8 @@ function crear({ repo, wsfev1, webhooks, ahora = () => new Date() } = {}) {
   async function emitirConCaea(cuit, item) {
     const cfg = await configActiva(cuit);
     if (!cfg) throw err('Este CUIT no tiene CAEA prendido', 409);
-    const cuerpo = { ...item.cuerpo, puntoVenta: Number(cfg.punto_venta) };
+    // Los mismos datos de la operación que guarda la emisión con CAE (condición de venta, referencia...).
+    const cuerpo = { ...item.cuerpo, ...require('./datosOperacion').extrasOperacion(item.cuerpo), puntoVenta: Number(cfg.punto_venta) };
     const fecha = cuerpo.fecha || ymd(ahora());
     const vig = await repo.vigente(cuit, fecha);
     if (!vig) throw err(`No hay un CAEA vigente para el ${fecha}: no se puede emitir en contingencia`, 409);

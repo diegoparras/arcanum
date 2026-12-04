@@ -3,6 +3,44 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.10] - 2026-12-04
+
+### Agregado
+- Emitir pide los mismos datos que "Comprobantes en línea" (RCEL) de ARCA:
+  - Detalle por líneas: código, producto o servicio, cantidad, unidad de medida (la lista de RCEL),
+    precio unitario, % de bonificación y, en A y B, alícuota por línea (también exento y no
+    gravado). Los importes que van a ARCA salen de las líneas: en A el IVA se suma a precios sin
+    IVA, en B se separa de precios finales y en C no se discrimina.
+  - Otros tributos (percepciones, impuestos internos), con el importe calculado de base y alícuota.
+  - Fecha del comprobante, período facturado y vencimiento para el pago en servicios, moneda
+    extranjera con la cotización oficial de ARCA, actividades asociadas y referencia comercial.
+  - Receptor con las 11 condiciones frente al IVA y, para cada una, solo los documentos que admite
+    (como RCEL); email; condiciones de venta (se pueden marcar varias); comprobantes asociados.
+  - Notas de débito A, B y C.
+- API: `actividades` (viajan a ARCA en <Actividades>), `condicionesVenta`, `referenciaComercial` y
+  `receptorEmail` al emitir; GET /api/wsfev1/catalogos (catálogos fijos de RCEL), GET
+  /api/wsfev1/cotizacion y la tabla `actividades` en /api/wsfev1/parametros.
+- La vista previa avisa si las líneas no suman lo facturado y marca un documento que no corresponde
+  a la condición frente al IVA (por ejemplo, un Responsable Inscripto sin CUIT).
+- MCP: vista_previa_comprobante acepta las líneas, los tributos y los datos nuevos; nueva herramienta
+  de consulta catalogos_facturacion.
+- PDF: referencia comercial y varias condiciones de venta (en los dos modelos).
+
+### Corregido
+- Emitir mandaba mal tres alícuotas: 5% salía como 27%, 27% como 0% y 0% como 2,5% (los ids de ARCA
+  no son el porcentaje). La ayuda del MCP tenía el mismo error.
+- Emitir revisa el formulario antes de mandarlo y, si algo está mal, lo muestra y no llama a ARCA:
+  cantidades o precios negativos, bonificación fuera de 0-100%, números mal escritos, documento sin
+  número, nota sin comprobante asociado (o sin su punto de venta) y moneda extranjera sin cotización.
+- Los montos con punto de miles se leían mal: "1.500" era 1,5 y ahora es 1500 ("1,234.56" también).
+- El IVA que terminaba justo en medio centavo redondeaba para abajo (38,535 daba 38,53).
+- Con documento 99 el número va siempre en 0, también para clientes del exterior.
+- La API rechaza (422) importes negativos antes de pedir el CAE.
+- Lo emitido con CAEA guarda la condición de venta y la referencia comercial, igual que con CAE.
+- La condición de venta escrita a mano ya no se corta en 120 caracteres.
+- La vista previa marca como problema un documento sin número; que el documento no sea el habitual
+  para la condición frente al IVA pasa a ser advertencia (salvo Factura A, que exige CUIT).
+
 ## [2.8.9] - 2026-12-04
 
 ### Agregado

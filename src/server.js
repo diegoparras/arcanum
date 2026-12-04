@@ -574,6 +574,16 @@ async function route(req, res, url) {
       assertCuitAllowed(principal, cuit);
       return sendJson(res, 200, { ok: true, parametro: seg[3], valores: await wsfev1.getParams(cuit, seg[3]) });
     }
+    // GET /api/wsfev1/catalogos  -> unidades de medida, condiciones de venta, documentos... (fijos, sin ARCA)
+    if (req.method === 'GET' && seg[2] === 'catalogos' && !seg[3]) {
+      return sendJson(res, 200, { ok: true, ...require('./services/datosOperacion').catalogos() });
+    }
+    // GET /api/wsfev1/cotizacion?cuit=&moneda=DOL  (FEParamGetCotizacion)
+    if (req.method === 'GET' && seg[2] === 'cotizacion' && !seg[3]) {
+      const cuit = requireQ(q, 'cuit');
+      assertCuitAllowed(principal, cuit);
+      return sendJson(res, 200, { ok: true, ...(await wsfev1.cotizacion(cuit, requireQ(q, 'moneda'))) });
+    }
     // GET /api/wsfev1/ultimo-autorizado?cuit=&puntoVenta=&tipoComprobante=
     if (req.method === 'GET' && seg[2] === 'ultimo-autorizado') {
       const cuit = requireQ(q, 'cuit');

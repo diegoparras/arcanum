@@ -87,6 +87,15 @@ test('emitirConCaea numera sobre el maximo local o de ARCA, en el punto de venta
   assert.strictEqual(repo.persistidos.length, 1);
 });
 
+test('emitirConCaea guarda la condición de venta y la referencia igual que la emisión con CAE', async () => {
+  const caeas = [{ id: 1, caea: '32222222222222', periodo: 202611, orden: 2, vig_desde: '20261116', vig_hasta: '20261130', tope_inf: '20261205' }];
+  const { s } = armar({ caeas });
+  const item = { id: 5, cuit: '20314159269', cuerpo: { puntoVenta: 1, tipoComprobante: 11, fecha: '20261120', importeTotal: 100, concepto: 1, condicionesVenta: ['transferencia'], referenciaComercial: 'OC 9' } };
+  const out = await s.emitirConCaea('20314159269', item);
+  assert.strictEqual(out.condicionVenta, 'Transferencia Bancaria');
+  assert.deepStrictEqual(out.referenciaComercial, ['OC 9']);
+});
+
 test('sin CAEA vigente es error', async () => {
   const { s } = armar({ caeas: [] });
   const item = { id: 4, cuit: '20314159269', cuerpo: { puntoVenta: 1, tipoComprobante: 11, fecha: '20261120', importeTotal: 100 } };

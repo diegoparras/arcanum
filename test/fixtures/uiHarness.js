@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-function elemento() {
+function elemento(alEscribirHtml) {
   const datos = { innerHTML: '', textContent: '', value: '', className: '', hidden: false };
   const nulo = function () {};
   const proxy = new Proxy(nulo, {
@@ -17,7 +17,7 @@ function elemento() {
       if (k === 'then' || typeof k === 'symbol') return undefined;
       return proxy;
     },
-    set(_t, k, v) { datos[k] = v; return true; },
+    set(_t, k, v) { datos[k] = v; if (k === 'innerHTML' && alEscribirHtml) alEscribirHtml(); return true; },
     apply() { return proxy; },
   });
   return proxy;
@@ -26,13 +26,26 @@ function elemento() {
 /**
  * Carga la UI. `responder(url)` devuelve el cuerpo JSON, { status, json } para un error, o una
  * promesa (para controlar el orden de llegada). Sin respuesta definida queda pendiente.
+ * Con { estricto: true }, buscar "#id" devuelve null si ese id no esta ni en index.html ni en lo
+ * que la UI pinto con innerHTML (como el navegador): detecta escribir en un elemento que no existe.
  */
-function cargarUi(responder = () => undefined) {
+function cargarUi(responder = () => undefined, { estricto = false } = {}) {
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   const principal = scripts.sort((a, b) => b.length - a.length)[0];
   const elementos = new Map();
-  const el = (sel) => { if (!elementos.has(sel)) elementos.set(sel, elemento()); return elementos.get(sel); };
+  const existe = (sel) => {
+    const m = /^#([\w-]+)$/.exec(sel);
+    if (!estricto || !m) return true;
+    const marca = `id="${m[1]}"`;
+    return html.includes(marca) || [...elementos.entries()].some(([k, e]) => k !== sel && String(e.innerHTML).includes(marca));
+  };
+  // Se revisa en cada busqueda: si la UI volvio a pintar sin ese id, ya no existe (como en el navegador).
+  const el = (sel) => {
+    if (!existe(sel)) return null;
+    if (!elementos.has(sel)) elementos.set(sel, elemento());
+    return elementos.get(sel);
+  };
   const pedidos = [];
   const pendiente = new Promise(() => {});
   const fetch = async (url) => {
