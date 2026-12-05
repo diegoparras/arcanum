@@ -10,18 +10,35 @@ const nodemailer = require('nodemailer');
 let transport;
 let inited = false;
 
+/** Valor de una variable sin espacios ni comillas alrededor (así se suele pegar en los paneles). */
+function valorEnv(v) {
+  const s = String(v ?? '').trim();
+  const m = /^(["'])(.*)\1$/.exec(s);
+  return (m ? m[2] : s).trim();
+}
+
+/** Una línea para el log de arranque: qué datos de correo llegaron, sin mostrar ningún valor secreto. */
+function resumenSmtp(env = process.env) {
+  const host = valorEnv(env.ARCANUM_SMTP_HOST);
+  if (!host) return 'correo: sin correo configurado (ARCANUM_SMTP_HOST vacío)';
+  const port = parseInt(valorEnv(env.ARCANUM_SMTP_PORT) || '587', 10);
+  const user = valorEnv(env.ARCANUM_SMTP_USER);
+  const pass = valorEnv(env.ARCANUM_SMTP_PASS);
+  return `correo: ${host}:${port}, usuario: ${user ? 'sí' : 'NO'}, clave: ${pass ? `sí (${pass.length} caracteres)` : 'NO'}, remitente: ${valorEnv(env.ARCANUM_SMTP_FROM) ? 'sí' : 'NO'}`;
+}
+
 function init() {
   if (inited) return transport;
   inited = true;
-  if (!process.env.ARCANUM_SMTP_HOST) return null;
-  const port = parseInt(process.env.ARCANUM_SMTP_PORT || '587', 10);
+  const host = valorEnv(process.env.ARCANUM_SMTP_HOST);
+  if (!host) return null;
+  const port = parseInt(valorEnv(process.env.ARCANUM_SMTP_PORT) || '587', 10);
+  const user = valorEnv(process.env.ARCANUM_SMTP_USER);
   transport = nodemailer.createTransport({
-    host: process.env.ARCANUM_SMTP_HOST,
+    host,
     port,
     secure: port === 465,
-    auth: process.env.ARCANUM_SMTP_USER
-      ? { user: process.env.ARCANUM_SMTP_USER, pass: process.env.ARCANUM_SMTP_PASS }
-      : undefined,
+    auth: user ? { user, pass: valorEnv(process.env.ARCANUM_SMTP_PASS) } : undefined,
   });
   return transport;
 }
@@ -79,7 +96,7 @@ async function send(to, subject, text) {
 
 /** ¿Se pueden mandar emails a terceros (comprobantes a receptores)? Alcanza con el SMTP. */
 function puedeEnviar() {
-  return !!process.env.ARCANUM_SMTP_HOST;
+  return !!valorEnv(process.env.ARCANUM_SMTP_HOST);
 }
 
 /**
@@ -90,11 +107,14 @@ function explicarErrorSmtp(e) {
   if (!e || e.httpStatus) return e;
   const cod = Number(e.responseCode) || 0;
   let respuesta = String(e.response || e.message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-  const pass = process.env.ARCANUM_SMTP_PASS;
+  const pass = valorEnv(process.env.ARCANUM_SMTP_PASS);
   if (pass && pass.length >= 4) respuesta = respuesta.split(pass).join('[clave]');
   const conRespuesta = (m) => (respuesta && !m.includes(respuesta) ? `${m} Respuesta del servidor: ${respuesta}` : m);
   let msg;
-  if (cod === 530 || /authentication required/i.test(respuesta)) {
+  if (/missing credentials/i.test(respuesta)) {
+    // Error local de la libreria: tiene el usuario pero no la clave, y ni intenta conectarse.
+    msg = 'Arcanum tiene el usuario del correo, pero ARCANUM_SMTP_PASS llega vacía: el contenedor no la recibe. Revisá en el panel que el nombre sea exactamente ARCANUM_SMTP_PASS, sin espacios alrededor del "=", y volvé a implementar.';
+  } else if (cod === 530 || /authentication required/i.test(respuesta)) {
     msg = 'El servidor de correo pide usuario y clave y Arcanum no los mandó: cargá ARCANUM_SMTP_USER y ARCANUM_SMTP_PASS (en Resend, el usuario es "resend" y la clave, la API key).';
   } else if (e.code === 'EAUTH' || cod === 535 || cod === 534) {
     msg = 'El servidor de correo rechazó el usuario o la clave: revisá ARCANUM_SMTP_USER y ARCANUM_SMTP_PASS.';
@@ -114,11 +134,11 @@ async function enviarConAdjunto({ to, subject, text, attachments = [] }) {
   if (!t) throw Object.assign(new Error('SMTP no configurado (definí ARCANUM_SMTP_HOST)'), { httpStatus: 422 });
   if (!to) throw Object.assign(new Error('Falta el destinatario'), { httpStatus: 422 });
   try {
-    await t.sendMail({ from: process.env.ARCANUM_SMTP_FROM || 'arcanum@localhost', to, subject, text, attachments });
+    await t.sendMail({ from: valorEnv(process.env.ARCANUM_SMTP_FROM) || 'arcanum@localhost', to, subject, text, attachments });
   } catch (e) {
     throw explicarErrorSmtp(e);
   }
   return { enviado: true, to };
 }
 
-module.exports = { notify, enabled, send, puedeEnviar, enviarConAdjunto, explicarErrorSmtp };
+module.exports = { notify, enabled, send, puedeEnviar, enviarConAdjunto, explicarErrorSmtp, resumenSmtp, valorEnv };

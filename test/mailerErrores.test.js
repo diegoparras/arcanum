@@ -66,3 +66,31 @@ test('un error que ya trae su código HTTP pasa tal cual', () => {
   const orig = Object.assign(new Error('Falta el destinatario'), { httpStatus: 422 });
   assert.strictEqual(explicarErrorSmtp(orig), orig);
 });
+
+test('"Missing credentials for PLAIN": la clave llega vacía a Arcanum (no la rechazó el servidor)', () => {
+  const e = explicarErrorSmtp(smtpError({ code: 'EAUTH', command: 'API', message: 'Missing credentials for "PLAIN"' }));
+  assert.strictEqual(e.httpStatus, 502);
+  assert.match(e.message, /ARCANUM_SMTP_PASS llega vacía/);
+  assert.doesNotMatch(e.message, /rechazó el usuario o la clave/);
+});
+
+test('resumen del correo al arrancar: qué variables llegaron, sin mostrar valores', () => {
+  const { resumenSmtp } = require('../src/services/mailer');
+  const r = resumenSmtp({ ARCANUM_SMTP_HOST: 'smtp.resend.com', ARCANUM_SMTP_PORT: '465', ARCANUM_SMTP_USER: 'resend', ARCANUM_SMTP_PASS: '', ARCANUM_SMTP_FROM: 'Facturas <f@ejemplo.com>' });
+  assert.match(r, /smtp\.resend\.com:465/);
+  assert.match(r, /usuario: sí/);
+  assert.match(r, /clave: NO/);
+  assert.doesNotMatch(r, /resend"|f@ejemplo/);
+  const ok = resumenSmtp({ ARCANUM_SMTP_HOST: 'smtp.resend.com', ARCANUM_SMTP_USER: 'resend', ARCANUM_SMTP_PASS: 're_secreta123456', ARCANUM_SMTP_FROM: 'f@ejemplo.com' });
+  assert.match(ok, /clave: sí \(16 caracteres\)/);
+  assert.doesNotMatch(ok, /re_secreta/);
+  assert.match(resumenSmtp({}), /sin correo/);
+});
+
+test('valores con espacios o comillas alrededor (pegados así en el panel) se limpian', () => {
+  const { valorEnv } = require('../src/services/mailer');
+  assert.strictEqual(valorEnv('  re_abc  '), 're_abc');
+  assert.strictEqual(valorEnv('"re_abc"'), 're_abc');
+  assert.strictEqual(valorEnv("'resend'"), 'resend');
+  assert.strictEqual(valorEnv(undefined), '');
+});

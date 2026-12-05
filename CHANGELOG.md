@@ -3,6 +3,18 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.14] - 2026-12-04
+
+### Corregido
+- Correo: si la clave (ARCANUM_SMTP_PASS) llega vacía al contenedor, el mensaje lo dice así, en
+  lugar de "rechazó el usuario o la clave" (el servidor de correo ni siquiera la recibió).
+- Las variables del correo se leen sin espacios ni comillas alrededor, como suelen quedar al
+  pegarlas en el panel.
+
+### Agregado
+- Al arrancar, el registro muestra qué datos de correo recibió Arcanum (servidor, puerto y si hay
+  usuario, clave y remitente), sin mostrar ningún valor secreto.
+
 ## [2.8.13] - 2026-12-04
 
 ### Corregido

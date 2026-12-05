@@ -1165,6 +1165,7 @@ async function start() {
   daemon.start();
   server.listen(config.port, () => {
     console.log(`[arcanum] v${config.version} escuchando en :${config.port} (entorno ARCA: ${config.env})`);
+    console.log('[arcanum] ' + require('./services/mailer').resumenSmtp());
     console.log(`[arcanum] Docs: http://localhost:${config.port}/docs`);
   });
 }
