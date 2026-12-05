@@ -3,6 +3,13 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.12] - 2026-12-04
+
+### Corregido
+- Si el servidor de correo rechaza un envío, el panel ya no muestra "Error interno": dice qué pasó
+  y qué revisar (falta el usuario y la clave, usuario o clave rechazados, remitente de un dominio
+  sin verificar o no se pudo conectar, con la sugerencia de probar el puerto 587).
+
 ## [2.8.11] - 2026-12-04
 
 ### Agregado

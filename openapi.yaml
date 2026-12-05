@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Arcanum — Gateway REST para ARCA (ex-AFIP)
-  version: 2.8.11
+  version: 2.8.12
   description: >
     API REST self-hosted que envuelve los Web Services SOAP de ARCA. Firma WSAA
     100% local, token cacheado, multi-cliente y multi-entorno. Pensada para n8n.
@@ -694,6 +694,7 @@ paths:
         '404': { description: no existe ese comprobante }
         '409': { description: es un comprobante importado de un tercero }
         '422': { description: sin email del receptor, email inválido o sin SMTP configurado }
+        '502': { description: "el servidor de correo rechazó el envío; el mensaje dice qué revisar (usuario y clave, remitente o conexión)" }
 
   /api/usuarios:
     get: { tags: [Usuarios], summary: Lista de usuarios (admin+), responses: { '200': { description: ok } } }

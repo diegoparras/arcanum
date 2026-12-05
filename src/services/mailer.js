@@ -82,13 +82,40 @@ function puedeEnviar() {
   return !!process.env.ARCANUM_SMTP_HOST;
 }
 
+/**
+ * Traduce un error del servidor de correo a un mensaje que diga qué revisar (502: falló el correo,
+ * no Arcanum). Nunca incluye la clave: solo el código y la respuesta del servidor.
+ */
+function explicarErrorSmtp(e) {
+  if (!e || e.httpStatus) return e;
+  const cod = Number(e.responseCode) || 0;
+  const respuesta = String(e.response || e.message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  let msg;
+  if (cod === 530 || /authentication required/i.test(respuesta)) {
+    msg = 'El servidor de correo pide usuario y clave y Arcanum no los mandó: cargá ARCANUM_SMTP_USER y ARCANUM_SMTP_PASS (en Resend, el usuario es "resend" y la clave, la API key).';
+  } else if (e.code === 'EAUTH' || cod === 535 || cod === 534) {
+    msg = 'El servidor de correo rechazó el usuario o la clave: revisá ARCANUM_SMTP_USER y ARCANUM_SMTP_PASS.';
+  } else if ([550, 551, 553, 554].includes(cod) && /MAIL FROM/i.test(String(e.command || '') + respuesta)) {
+    msg = `El servidor de correo rechazó el remitente: revisá ARCANUM_SMTP_FROM (tiene que ser de un dominio verificado en el servicio de correo). Respuesta: ${respuesta}`;
+  } else if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ECONNREFUSED', 'EDNS'].includes(e.code)) {
+    msg = 'No se pudo conectar con el servidor de correo: revisá ARCANUM_SMTP_HOST y ARCANUM_SMTP_PORT (si el 465 está bloqueado, probá con 587).';
+  } else {
+    msg = `El servidor de correo rechazó el envío${respuesta ? `: ${respuesta}` : '.'}`;
+  }
+  return Object.assign(new Error(msg), { httpStatus: 502 });
+}
+
 /** Email a un tercero con adjuntos (el comprobante al receptor): sin el prefijo "[Arcanum]". */
 async function enviarConAdjunto({ to, subject, text, attachments = [] }) {
   const t = init();
   if (!t) throw Object.assign(new Error('SMTP no configurado (definí ARCANUM_SMTP_HOST)'), { httpStatus: 422 });
   if (!to) throw Object.assign(new Error('Falta el destinatario'), { httpStatus: 422 });
-  await t.sendMail({ from: process.env.ARCANUM_SMTP_FROM || 'arcanum@localhost', to, subject, text, attachments });
+  try {
+    await t.sendMail({ from: process.env.ARCANUM_SMTP_FROM || 'arcanum@localhost', to, subject, text, attachments });
+  } catch (e) {
+    throw explicarErrorSmtp(e);
+  }
   return { enviado: true, to };
 }
 
-module.exports = { notify, enabled, send, puedeEnviar, enviarConAdjunto };
+module.exports = { notify, enabled, send, puedeEnviar, enviarConAdjunto, explicarErrorSmtp };
