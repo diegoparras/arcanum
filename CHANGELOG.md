@@ -3,6 +3,33 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.11] - 2026-12-04
+
+### Agregado
+- Envío del comprobante por email al cliente: el PDF original adjunto, con el correo del servidor
+  (`ARCANUM_SMTP_*`). Se pide al emitir (casilla en Emitir, `"enviarPorEmail": true` en la API y en
+  los lotes) o después, con el botón Email de Comprobantes o `POST /api/comprobantes/{…}/email`. Si
+  el email falla, la emisión no falla: el resultado dice que no salió y por qué. Cada envío queda
+  registrado en el comprobante.
+- Factura de Crédito Electrónica MiPyME (FCE) A, B y C, con sus notas de crédito y débito: CBU del
+  emisor (con sus dígitos verificadores), alias, transferencia (SCA o ADC), vencimiento para el
+  pago aunque sea de productos y, en las notas, si anulan una factura rechazada. Viajan a ARCA en
+  `<Opcionales>`. Emitir recuerda el CBU, el alias y la transferencia de cada emisor.
+- Recibos A, B y C.
+- Comprobantes asociados según lo que ARCA admite para cada tipo, con los remitos (Remito R,
+  cárnico, harinero, tabaco y los demás electrónicos). La Factura C no lleva asociados. En las
+  notas de FCE cada asociado lleva su fecha y el CUIT del emisor se completa solo.
+- Decimales de cantidad y precio unitario (de 2 a 6), como en RCEL. La pantalla no redondea a
+  escondidas: si se carga más decimales que los elegidos, lo marca antes de emitir.
+- PDF: tabla de "Otros tributos" con el detalle de cada uno, datos de la FCE (CBU, alias,
+  transferencia y vencimiento) y nombres de recibos y FCE.
+- Lotes: columnas `condicionesVenta`, `referenciaComercial` y `actividades` (varios valores
+  separados por "|"); el email de cada ítem queda como email del receptor y el período ("AAAA-MM")
+  da las fechas de servicio del mes. Opción de mandar el PDF por email al emitir.
+- MCP: la vista previa acepta los datos de la FCE, los opcionales y los decimales; los catálogos
+  traen tipos de comprobante, remitos, qué se puede asociar a cada tipo y las transferencias.
+  Sigue siendo solo de lectura: no emite ni manda emails.
+
 ## [2.8.10] - 2026-12-04
 
 ### Agregado

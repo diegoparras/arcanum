@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Arcanum — Gateway REST para ARCA (ex-AFIP)
-  version: 2.8.10
+  version: 2.8.11
   description: >
     API REST self-hosted que envuelve los Web Services SOAP de ARCA. Firma WSAA
     100% local, token cacheado, multi-cliente y multi-entorno. Pensada para n8n.
@@ -66,7 +66,7 @@ components:
       properties:
         cuit: { type: string, example: "20111111112" }
         puntoVenta: { type: integer, example: 1 }
-        tipoComprobante: { type: integer, example: 11, description: "1=A,6=B,11=C,3/8/13=NC,2/7/12=ND" }
+        tipoComprobante: { type: integer, example: 11, description: "1=A,6=B,11=C,3/8/13=NC,2/7/12=ND,4/9/15=Recibo A/B/C, 201/206/211=Factura de Crédito Electrónica MiPyME (FCE) A/B/C, 203/208/213 y 202/207/212 sus notas de crédito y débito" }
         concepto: { type: integer, example: 1, description: "1=Productos,2=Servicios,3=Ambos" }
         tipoDocReceptor: { type: integer, example: 99 }
         nroDocReceptor: { type: string, example: "0" }
@@ -83,10 +83,25 @@ components:
         pagaEnMonedaExtranjera: { type: boolean, description: "Con moneda extranjera: el cliente paga en esa misma moneda (CanMisMonExt = S)" }
         idempotencyKey: { type: string, description: "Evita doble CAE en reintentos" }
         alicuotasIva: { type: array, items: { $ref: '#/components/schemas/AlicuotaIva' } }
-        comprobantesAsociados: { type: array, items: { $ref: '#/components/schemas/ComprobanteAsociado' } }
+        comprobantesAsociados: { type: array, items: { $ref: '#/components/schemas/ComprobanteAsociado' }, description: "Obligatorio en notas. También remitos (91, 88, 988, 990, 991, 993-997) donde ARCA los admite; la Factura C no lleva. Qué se puede asociar a cada tipo: GET /api/wsfev1/catalogos (asociablesPorTipo)" }
         fechaServicioDesde: { type: string, nullable: true }
         fechaServicioHasta: { type: string, nullable: true }
-        fechaVtoPago: { type: string, nullable: true }
+        fechaVtoPago: { type: string, nullable: true, description: "En servicios. En la FCE es obligatoria aunque sea de productos; en sus notas, solo si anulan" }
+        fce:
+          type: object
+          description: "Solo Factura de Crédito Electrónica MiPyME (201 a 213). Viaja a ARCA en <Opcionales>: la factura lleva cbu (2101), alias (2102, opcional) y transferencia (27: SCA o ADC); las notas, anulacion (22). El CBU tiene que estar informado en ARCA a nombre del emisor y el comprador, tener domicilio fiscal electrónico. Los asociados de FCE llevan el CUIT del emisor (se completa solo) y, en las notas, su fecha"
+          properties:
+            cbu: { type: string, pattern: "^[0-9]{22}$", description: "22 dígitos con sus verificadores" }
+            alias: { type: string, minLength: 6, maxLength: 20 }
+            transferencia: { type: string, enum: [SCA, ADC], description: "SCA: Sistema de Circulación Abierta. ADC: Agente de Depósito Colectivo" }
+            anulacion: { type: boolean, description: "Notas de FCE: true si anula una factura que el comprador rechazó" }
+        opcionales:
+          type: array
+          description: "Datos opcionales de WSFEv1 por código (FEParamGetTiposOpcional), para regímenes especiales. Los de la FCE conviene mandarlos en fce"
+          items: { type: object, required: [id, valor], properties: { id: { type: string }, valor: { type: string } } }
+        decimales: { type: integer, minimum: 2, maximum: 6, default: 2, description: "Decimales de cantidad y precio unitario en el PDF, como en RCEL" }
+        enviarPorEmail: { type: boolean, description: "Con CAE, manda el PDF (original) al receptorEmail (o a emailEnvio) con el SMTP del servidor. Si el email falla, la emisión no falla: la respuesta trae email { enviado, to } o { enviado: false, error }" }
+        emailEnvio: { type: string, description: "Con enviarPorEmail: otra dirección a la que mandar el PDF en lugar de receptorEmail" }
         condicionIvaReceptor: { type: integer, description: "RG 5616: 1 Responsable Inscripto, 4 Exento, 5 Consumidor Final, 6 Monotributo, 7 No categorizado, 8 Proveedor del exterior, 9 Cliente del exterior, 10 IVA liberado, 13 Monotributista social, 15 IVA no alcanzado, 16 Monotributo trabajador independiente promovido. Cada una admite ciertos documentos (GET /api/wsfev1/catalogos)" }
         receptorNombre: { type: string, description: "Para el PDF. Con CUIT (tipoDocReceptor 80), si falta se toma del padrón de ARCA" }
         receptorDomicilio: { type: string, description: "Para el PDF. Con CUIT, si falta se toma del padrón de ARCA" }
@@ -268,7 +283,7 @@ paths:
       responses: { '200': { description: ok } }
 
   /api/config:
-    get: { tags: [Config], summary: Entorno activo y versión, responses: { '200': { description: ok } } }
+    get: { tags: [Config], summary: "Entorno activo, versión y si hay correo (smtp: true si el servidor puede mandar comprobantes por email)", responses: { '200': { description: ok } } }
   /api/novedades:
     get:
       tags: [Config]
@@ -616,7 +631,7 @@ paths:
     post:
       tags: [Facturador]
       summary: Crear lote de facturación (JSON items[] o csv)
-      description: "Body: { cuit, nombre, perfil (pyme|asociacion), items[]|csv }. Cada ítem: nombre, cuit, docTipo, docNro, condicionIva (RG 5616: 1 RI, 4 Exento, 5 Consumidor Final, 6 Monotributo...), email, tipoComprobante, puntoVenta, concepto, descripcion (línea de detalle del PDF, no viaja a ARCA), importeTotal (o importeNeto/importeIva), periodo. El csv usa esas mismas columnas como cabecera, con ';' o ',' y comillas; los importes aceptan coma decimal (1.234,56). Ver GET /api/lotes/plantilla.csv."
+      description: "Body: { cuit, nombre, perfil (pyme|asociacion), items[]|csv }. Cada ítem: nombre, cuit, docTipo, docNro, condicionIva (RG 5616: 1 RI, 4 Exento, 5 Consumidor Final, 6 Monotributo...), email, tipoComprobante, puntoVenta, concepto, descripcion (línea de detalle del PDF, no viaja a ARCA), importeTotal (o importeNeto/importeIva), periodo (AAAA-MM: en servicios da las fechas desde y hasta del mes) y, opcionales, condicionesVenta, referenciaComercial y actividades (varios valores separados por '|'). El email del ítem queda como email del receptor del comprobante. El csv usa esas mismas columnas como cabecera, con ';' o ',' y comillas; los importes aceptan coma decimal (1.234,56). Ver GET /api/lotes/plantilla.csv."
       requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
       responses: { '200': { description: creado }, '422': { description: "sin ítems, email o condición de IVA inválidos" } }
   /api/lotes/plantilla.csv:
@@ -630,11 +645,12 @@ paths:
   /api/lotes/{id}/export.csv:
     get: { tags: [Facturador], summary: Export CSV del lote con aging, parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: csv } } }
   /api/lotes/{id}/emitir:
-    post: { tags: [Facturador], summary: Emitir el CAE de todos los pendientes del lote, parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: "{ total, emitidos, resultados[] }" } } }
+    post: { tags: [Facturador], summary: Emitir el CAE de todos los pendientes del lote, description: "Body opcional { enviarPorEmail: true }: cada comprobante emitido se manda por email al email del ítem (resultados[].email dice si salió).", parameters: [{ name: id, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: "{ total, emitidos, resultados[] }" } } }
   /api/lotes/{id}/items/{itemId}/{accion}:
     post:
       tags: [Facturador]
       summary: "Acción sobre un ítem: emitir | recibido | solicitar"
+      description: "En emitir, body opcional { enviarPorEmail: true } para mandar el PDF al email del ítem (item.email_envio dice si salió)."
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
         - { name: itemId, in: path, required: true, schema: { type: integer } }
@@ -662,6 +678,22 @@ paths:
         - { name: tipo, in: path, required: true, schema: { type: integer } }
         - { name: nro, in: path, required: true, schema: { type: integer } }
       responses: { '200': { description: PDF, content: { application/pdf: {} } } }
+  /api/comprobantes/{cuit}/{pv}/{tipo}/{nro}/email:
+    post:
+      tags: [Comprobantes]
+      summary: Manda el PDF del comprobante por email (operador+)
+      description: "Body opcional { email }. Sin email, va al email del receptor guardado con el comprobante. Se manda solo el ORIGINAL, con el SMTP del servidor (ARCANUM_SMTP_*), y queda registrado en el comprobante."
+      parameters:
+        - { name: cuit, in: path, required: true, schema: { type: string } }
+        - { name: pv, in: path, required: true, schema: { type: integer } }
+        - { name: tipo, in: path, required: true, schema: { type: integer } }
+        - { name: nro, in: path, required: true, schema: { type: integer } }
+      requestBody: { required: false, content: { application/json: { schema: { type: object, properties: { email: { type: string } } } } } }
+      responses:
+        '200': { description: "{ ok, enviado: true, to, archivo }" }
+        '404': { description: no existe ese comprobante }
+        '409': { description: es un comprobante importado de un tercero }
+        '422': { description: sin email del receptor, email inválido o sin SMTP configurado }
 
   /api/usuarios:
     get: { tags: [Usuarios], summary: Lista de usuarios (admin+), responses: { '200': { description: ok } } }

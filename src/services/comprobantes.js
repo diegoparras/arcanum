@@ -55,4 +55,12 @@ async function completarRaw(id, campos) {
   await db.query("UPDATE comprobantes SET raw = COALESCE(raw, '{}'::jsonb) || $1::jsonb WHERE id = $2", [JSON.stringify(campos), id]);
 }
 
-module.exports = { get, list, exportCsv, completarRaw };
+/** Deja constancia de un envío por email ({ to, fecha }) en raw.envios. */
+async function registrarEnvio(id, envio) {
+  await db.query(
+    "UPDATE comprobantes SET raw = jsonb_set(COALESCE(raw, '{}'::jsonb), '{envios}', COALESCE(raw->'envios', '[]'::jsonb) || $1::jsonb) WHERE id = $2",
+    [JSON.stringify([envio]), id],
+  );
+}
+
+module.exports = { get, list, exportCsv, completarRaw, registrarEnvio };

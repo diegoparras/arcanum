@@ -431,7 +431,7 @@ async function route(req, res, url) {
   // --- Config del sistema ---
   // GET /api/config  -> entorno activo + version (para el "Acerca de")
   if (req.method === 'GET' && url.pathname === '/api/config') {
-    return sendJson(res, 200, { ok: true, entorno: config.env, version: config.version, entornos: ['homo', 'prod'] });
+    return sendJson(res, 200, { ok: true, entorno: config.env, version: config.version, entornos: ['homo', 'prod'], smtp: require('./services/mailer').puedeEnviar() });
   }
   // GET /api/novedades?desde=X.Y.Z  -> que cambio desde la ultima version vista (CHANGELOG)
   if (req.method === 'GET' && url.pathname === '/api/novedades') {
@@ -785,25 +785,20 @@ async function route(req, res, url) {
       assertCuitAllowed(principal, seg[2]);
       const cmp = await comprobantes.get(seg[2], seg[3], seg[4], seg[5]);
       if (!cmp) throw notFound();
-      // Un importado es de un tercero: Arcanum no arma su PDF (saldria con este CUIT como emisor). M-09.
-      if (cmp.origen === 'importado') {
-        throw Object.assign(new Error('Es un comprobante importado de un tercero: su PDF lo tiene quien lo emitió.'), { httpStatus: 409 });
-      }
       // Multi-emisor: el encabezado legal sale de los datos fiscales de ESE CUIT.
       // Modelo y nombre: los del pedido (?modelo, ?nombre, ?copias), si no los elegidos al facturar,
-      // si no el modelo de ARCA y su nombre (CUIT_TIPO_PV_NUMERO.pdf).
-      const elegido = pdf.preferencias({ ...(cmp.raw && cmp.raw.pdf), ...(q.get('modelo') ? { modelo: q.get('modelo') } : {}), ...(q.get('nombre') ? { nombreArchivo: q.get('nombre') } : {}) });
-      // Lo que falte y ARCA expone (padron) se completa y se guarda; si el padron no contesta, sale igual.
-      const { emisor } = await datosImpresion.completarEmisor(cmp.cuit).catch(() => ({ emisor: null }));
-      const raw = cmp.raw || {};
-      const extra = await datosImpresion.completarReceptor(cmp.cuit, { tipoDocReceptor: cmp.doc_tipo, nroDocReceptor: cmp.doc_nro, receptorNombre: raw.receptorNombre || raw.razonSocialReceptor, receptorDomicilio: raw.receptorDomicilio });
-      if (Object.keys(extra).length) {
-        cmp.raw = { ...raw, ...extra };
-        await comprobantes.completarRaw(cmp.id, extra).catch(() => {});
-      }
-      const buf = await pdf.generar(cmp, emisor || await emisores.get(cmp.cuit), { modelo: elegido.modelo, copias: q.get('copias') || 3 });
-      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': pdf.contentDisposition(pdf.nombreArchivo(cmp, elegido.nombreArchivo)) });
+      // si no el modelo de ARCA y su nombre (CUIT_TIPO_PV_NUMERO.pdf). Un importado es 409 (M-09).
+      const { buf, nombre } = await require('./services/pdfComprobante').armarPdf(cmp, { modelo: q.get('modelo'), nombreArchivo: q.get('nombre'), copias: q.get('copias') || 3 });
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': pdf.contentDisposition(nombre) });
       return res.end(buf);
+    }
+    // POST /api/comprobantes/:cuit/:pv/:tipo/:nro/email  { email? } -> manda el PDF al receptor
+    if (req.method === 'POST' && seg[2] && seg[3] && seg[4] && seg[5] && seg[6] === 'email' && !seg[7]) {
+      requireRole(principal, 'superadmin', 'admin', 'operador');
+      assertCuitAllowed(principal, seg[2]);
+      const body = await readJsonBody(req).catch(() => ({}));
+      const r = await require('./services/envioComprobante').enviar(seg[2], seg[3], seg[4], seg[5], { email: body.email });
+      return sendJson(res, 200, { ok: true, ...r });
     }
   }
 

@@ -119,7 +119,7 @@ test('vista previa: condición de venta, actividad o email inválidos son proble
 test('MCP: la vista previa acepta los datos de RCEL y hay una herramienta de catálogos', async () => {
   const { HERRAMIENTAS } = require('../src/mcp/herramientas');
   const vp = HERRAMIENTAS.find((x) => x.nombre === 'vista_previa_comprobante');
-  for (const campo of ['items', 'tributos', 'actividades', 'condicionesVenta', 'referenciaComercial', 'receptorEmail', 'pagaEnMonedaExtranjera']) {
+  for (const campo of ['items', 'tributos', 'actividades', 'condicionesVenta', 'referenciaComercial', 'receptorEmail', 'pagaEnMonedaExtranjera', 'fce', 'opcionales', 'decimales']) {
     assert.ok(vp.esquema.properties[campo], `vista_previa_comprobante acepta "${campo}"`);
   }
   assert.match(vp.esquema.properties.alicuotasIva.description, /6 = 27%/);
@@ -127,4 +127,9 @@ test('MCP: la vista previa acepta los datos de RCEL y hay una herramienta de cat
   const r = await cat.ejecutar({}, { principal: {} });
   assert.ok(r.unidadesMedida.includes('unidades'));
   assert.strictEqual(r.actividades, undefined, 'sin CUIT no consulta a ARCA');
+  assert.ok(r.tiposComprobante.some((t) => t.id === 211 && t.fce), 'trae la FCE');
+  assert.ok(r.remitos.some((t) => t.id === 91));
+  assert.deepStrictEqual(vp.esquema.properties.fce.properties.transferencia.enum, ['SCA', 'ADC']);
+  // La vista previa sigue sin poder emitir: no hay campo para pedir el email al emitir.
+  assert.strictEqual(vp.esquema.properties.enviarPorEmail, undefined);
 });

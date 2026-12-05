@@ -16,9 +16,18 @@ const TIPOS = {
   6: 'FACTURA B', 7: 'NOTA DE DEBITO B', 8: 'NOTA DE CREDITO B',
   11: 'FACTURA C', 12: 'NOTA DE DEBITO C', 13: 'NOTA DE CREDITO C',
   51: 'FACTURA M', 52: 'NOTA DE DEBITO M', 53: 'NOTA DE CREDITO M',
+  4: 'RECIBO A', 9: 'RECIBO B', 15: 'RECIBO C', 54: 'RECIBO M',
+  201: 'FACTURA DE CREDITO ELECTRONICA MiPyMEs (FCE) A', 202: 'NOTA DE DEBITO ELECTRONICA MiPyMEs (FCE) A', 203: 'NOTA DE CREDITO ELECTRONICA MiPyMEs (FCE) A',
+  206: 'FACTURA DE CREDITO ELECTRONICA MiPyMEs (FCE) B', 207: 'NOTA DE DEBITO ELECTRONICA MiPyMEs (FCE) B', 208: 'NOTA DE CREDITO ELECTRONICA MiPyMEs (FCE) B',
+  211: 'FACTURA DE CREDITO ELECTRONICA MiPyMEs (FCE) C', 212: 'NOTA DE DEBITO ELECTRONICA MiPyMEs (FCE) C', 213: 'NOTA DE CREDITO ELECTRONICA MiPyMEs (FCE) C',
   19: 'FACTURA E (EXPORTACION)',
 };
-const LETRA = { 1: 'A', 2: 'A', 3: 'A', 6: 'B', 7: 'B', 8: 'B', 11: 'C', 12: 'C', 13: 'C', 51: 'M', 52: 'M', 53: 'M', 19: 'E' };
+const LETRA = {
+  1: 'A', 2: 'A', 3: 'A', 4: 'A', 201: 'A', 202: 'A', 203: 'A',
+  6: 'B', 7: 'B', 8: 'B', 9: 'B', 206: 'B', 207: 'B', 208: 'B',
+  11: 'C', 12: 'C', 13: 'C', 15: 'C', 211: 'C', 212: 'C', 213: 'C',
+  51: 'M', 52: 'M', 53: 'M', 54: 'M', 19: 'E',
+};
 const EMISOR_COND = { RI: 'Responsable Inscripto', MONOTRIBUTO: 'Responsable Monotributo', MONOTRIBUTISTA: 'Responsable Monotributo', EXENTO: 'IVA Sujeto Exento' };
 /**
  * Condicion frente al IVA del emisor para el PDF. La cargada manda; sin dato se deduce de la letra:
@@ -36,6 +45,35 @@ function money(n) {
   const [i, d] = x.split('.');
   return i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + d;
 }
+/** Numero con los decimales elegidos (2 a 6), coma decimal; con puntos de miles si `miles`. */
+function numero(n, dec = 2, { miles = false } = {}) {
+  const d = Math.min(Math.max(parseInt(dec, 10) || 2, 2), 6);
+  const [i, f] = Number(n || 0).toFixed(d).split('.');
+  return (miles ? i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : i) + ',' + f;
+}
+
+/** Otros tributos para imprimir: nombre del tipo, detalle, alicuota e importe. */
+function tributosDetalle(raw) {
+  const { TIPOS_TRIBUTO } = require('./datosOperacion');
+  return (Array.isArray(raw && raw.tributos) ? raw.tributos : [])
+    .filter((t) => Number(t.importe))
+    .map((t) => ({
+      nombre: (TIPOS_TRIBUTO.find((x) => x.id === Number(t.id)) || {}).nombre || `Tributo ${t.id}`,
+      detalle: String(t.descripcion || ''),
+      alicuota: Number(t.alicuota || 0),
+      importe: Number(t.importe || 0),
+    }));
+}
+
+const TRANSFERENCIA_FCE = { SCA: 'Sistema de Circulación Abierta (SCA)', ADC: 'Agente de Depósito Colectivo (ADC)' };
+/** Datos de FCE MiPyME guardados como Opcionales de ARCA (2101 CBU, 2102 alias, 27, 22). */
+function datosFce(raw) {
+  const op = Array.isArray(raw && raw.opcionales) ? raw.opcionales : [];
+  const de = (id) => (op.find((o) => String(o.id) === id) || {}).valor || null;
+  const tr = de('27');
+  return { cbu: de('2101'), alias: de('2102'), transferencia: tr ? TRANSFERENCIA_FCE[tr] || tr : null, anulacion: de('22') };
+}
+
 function ymd(d) {
   if (!d) return '';
   const s = d instanceof Date ? d.toISOString().slice(0, 10) : String(d);
@@ -69,4 +107,4 @@ async function qrUrl(cmp) {
   return 'https://www.afip.gob.ar/fe/qr/?p=' + p;
 }
 
-module.exports = { ARCA_PATHS, TIPOS, LETRA, EMISOR_COND, condicionEmisor, DOC_TIPO, money, ymd, isoFecha, qrUrl };
+module.exports = { ARCA_PATHS, TIPOS, LETRA, EMISOR_COND, condicionEmisor, DOC_TIPO, money, numero, tributosDetalle, datosFce, ymd, isoFecha, qrUrl };

@@ -22,6 +22,7 @@ test('la plantilla es un CSV para Excel: BOM, punto y coma y todas las columnas'
   assert.deepStrictEqual(cabecera.split(';'), [
     'nombre', 'cuit', 'docTipo', 'docNro', 'condicionIva', 'email', 'tipoComprobante', 'puntoVenta',
     'concepto', 'descripcion', 'importeNeto', 'importeIva', 'importeTotal', 'periodo',
+    'condicionesVenta', 'referenciaComercial', 'actividades',
   ]);
 });
 

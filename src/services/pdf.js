@@ -17,7 +17,7 @@ const TINTA = '#1c1a17';
 const GRIS = '#6b6358';
 const LINEA = '#c9c3b8';
 
-const { ARCA_PATHS, TIPOS, LETRA, condicionEmisor, DOC_TIPO, money, ymd, isoFecha, qrUrl } = require('./pdfComun');
+const { ARCA_PATHS, TIPOS, LETRA, condicionEmisor, DOC_TIPO, money, numero, tributosDetalle, datosFce, ymd, isoFecha, qrUrl } = require('./pdfComun');
 
 // --- Codigo de barras Interleaved 2 of 5 (RG 1415) ---
 const I25 = { 0: 'NNWWN', 1: 'WNNNW', 2: 'NWNNW', 3: 'WWNNN', 4: 'NNWNW', 5: 'WNWNN', 6: 'NWWNN', 7: 'NNNWW', 8: 'WNNWN', 9: 'NWNWN' };
@@ -136,6 +136,18 @@ async function generarArcanum(cmp, emisorDe) {
       .text(`Periodo Facturado  Desde: ${ymd(raw.fechaServicioDesde) || ymd(cmp.fecha)}   Hasta: ${ymd(raw.fechaServicioHasta) || ymd(cmp.fecha)}   Vto. para el pago: ${ymd(raw.fechaVtoPago) || ymd(cmp.fecha)}`, L + 8, y + 7);
     y += 30;
   }
+  // Factura de Crédito Electrónica MiPyME: CBU, alias, transferencia y vencimiento del pago.
+  const fce = datosFce(raw);
+  if ([201, 206, 211].includes(tipo)) {
+    doc.rect(L, y, R - L, 22).strokeColor(LINEA).stroke();
+    const partes = [`CBU del Emisor: ${fce.cbu || '-'}`, fce.alias ? `Alias: ${fce.alias}` : '', `Transferencia: ${fce.transferencia || '-'}`,
+      Number(raw.concepto) === 1 ? `Vto. para el pago: ${ymd(raw.fechaVtoPago) || ymd(cmp.fecha)}` : ''].filter(Boolean);
+    doc.fontSize(8).fillColor(TINTA).font('Helvetica').text(partes.join('   '), L + 8, y + 7, { width: R - L - 16, height: 10, ellipsis: true });
+    y += 30;
+  } else if (fce.anulacion) {
+    doc.fontSize(8.5).fillColor(TINTA).font('Helvetica').text(`Comprobante de anulación: ${fce.anulacion === 'S' ? 'Sí' : 'No'}`, L + 8, y);
+    y += 16;
+  }
 
   // ---------- Receptor ----------
   const docTipoNom = DOC_TIPO[Number(cmp.doc_tipo)] || `Doc ${cmp.doc_tipo}`;
@@ -185,9 +197,9 @@ async function generarArcanum(cmp, emisorDe) {
       doc.fillColor(TINTA);
       doc.text(String(it.codigo || ''), COL.cod, y, { width: 42 });
       doc.text(desc, COL.desc, y, { width: 196 });
-      doc.text(money(it.cantidad ?? 1), 250, y, { width: 34, align: 'right' });
+      doc.text(numero(it.cantidad ?? 1, raw.decimales, { miles: true }), 250, y, { width: 34, align: 'right' });
       doc.text(String(it.unidadMedida || 'unidades'), COL.um, y, { width: 40 });
-      doc.text(money(it.precioUnitario ?? it.subtotal ?? 0), 342, y, { width: 62, align: 'right' });
+      doc.text(numero(it.precioUnitario ?? it.subtotal ?? 0, raw.decimales, { miles: true }), 342, y, { width: 62, align: 'right' });
       doc.text(money(it.bonifPct ?? 0), 408, y, { width: 46, align: 'right' });
       doc.text(money(it.subtotal ?? 0), 470, y, { width: 81, align: 'right' });
       y += dh + 4;
@@ -263,8 +275,27 @@ async function generarArcanum(cmp, emisorDe) {
     doc.fillColor(TINTA).text(`${simb} ${money(raw.importeTributos || 0)}`, bx + 6, by + 37, { width: bw - 12, align: 'right' });
   }
 
+  // ---------- Otros tributos (detalle, a la izquierda de los totales) ----------
+  const tribs = tributosDetalle(raw);
+  let finTribs = 0;
+  if (tribs.length) {
+    let ry = letra === 'B' && esCF ? yTotales + 56 : yTotales;
+    const tcol = [['Otros tributos', L, 110], ['Detalle', L + 112, 90], ['Alic. %', L + 204, 36], ['Importe', L + 242, 50]];
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(GRIS);
+    for (const [i, [t, x, w]] of tcol.entries()) doc.text(t, x, ry, { width: w, align: i >= 2 ? 'right' : 'left', lineBreak: false });
+    ry += 11;
+    doc.font('Helvetica').fontSize(7.5).fillColor(TINTA);
+    for (const t of tribs.slice(0, 8)) {
+      const celdas = [t.nombre, t.detalle, money(t.alicuota), money(t.importe)];
+      for (const [i, [, x, w]] of tcol.entries()) doc.text(celdas[i], x, ry, { width: w, height: 9, ellipsis: true, align: i >= 2 ? 'right' : 'left', lineBreak: false });
+      ry += 10;
+    }
+    if (tribs.length > 8) { doc.font('Helvetica-Oblique').fillColor(GRIS).text(`... y ${tribs.length - 8} más`, L, ry, { lineBreak: false }); ry += 10; }
+    finTribs = ry + 4;
+  }
+
   // ---------- Leyendas ----------
-  let ly = Math.max(ty + (moneda !== 'PES' ? 40 : 6), letra === 'B' && esCF ? yTotales + 56 : 0, 0);
+  let ly = Math.max(ty + (moneda !== 'PES' ? 40 : 6), letra === 'B' && esCF ? yTotales + 56 : 0, finTribs);
   ly = Math.min(ly, 630);
   if (esCF && Number(cmp.importe_total) >= 10000000) { doc.font('Helvetica-Bold').fontSize(9).fillColor(TINTA).text('A CONSUMIDOR FINAL', L, ly); ly += 13; }
   if (letra === 'B' || letra === 'C') { doc.font('Helvetica-Oblique').fontSize(7.5).fillColor(GRIS).text('*147 Telefono gratuito CABA - Area de Defensa y Proteccion del Consumidor.', L, ly); ly += 11; }

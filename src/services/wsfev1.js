@@ -148,6 +148,13 @@ function buildActividades(list) {
   return `<ar:Actividades>${ids.map((id) => `<ar:Actividad><ar:Id>${id}</ar:Id></ar:Actividad>`).join('')}</ar:Actividades>`;
 }
 
+// Opcionales (RG 4004, FCE MiPyME: CBU 2101, alias 2102, transferencia 27, anulacion 22). Van
+// despues de Iva y antes de Compradores/PeriodoAsoc/Actividades, como dice el WSDL.
+function buildOpcionales(list) {
+  if (!Array.isArray(list) || !list.length) return '';
+  return '<ar:Opcionales>' + list.map((o) => `<ar:Opcional><ar:Id>${escapeXml(String(o.id))}</ar:Id><ar:Valor>${escapeXml(String(o.valor))}</ar:Valor></ar:Opcional>`).join('') + '</ar:Opcionales>';
+}
+
 // Validacion previa: que los importes cierren antes de molestar a ARCA.
 function validarImportes(inv) {
   const n = (x) => Number(x || 0);
@@ -192,7 +199,7 @@ function validarIdentificacionConsumidorFinal(inv, tipoCbte) {
   const total = Number(inv.importeTotal || 0);
   if (total < UMBRAL_CF_IDENTIFICACION) return;
   // Aplica a comprobantes B (6/7/8) y C (11/12/13), tipicos a consumidor final.
-  const esBoC = [6, 7, 8, 11, 12, 13].includes(tipoCbte);
+  const esBoC = [6, 7, 8, 9, 11, 12, 13, 15].includes(tipoCbte);
   const esCF = Number(inv.condicionIvaReceptor) === 5 || esBoC;
   const docTipo = parseInt(inv.tipoDocReceptor ?? 99, 10);
   const docNro = normalizeCuit(inv.nroDocReceptor ?? 0) || '0';
@@ -233,7 +240,7 @@ async function authorizeInvoice(cuit, inv) {
 
   validarImportes(inv);
   if (inv.pdf) require('./pdf').preferencias(inv.pdf); // validar ANTES de pedir el CAE
-  const extras = require('./datosOperacion').extrasOperacion(inv); // idem: condiciones de venta, actividades, email
+  const extras = require('./datosOperacion').extrasOperacion(inv, { cuit: c }); // idem: condiciones de venta, actividades, email, FCE
   inv = { ...inv, ...extras };
 
   const ptoVta = parseInt(inv.puntoVenta, 10);
@@ -246,8 +253,14 @@ async function authorizeInvoice(cuit, inv) {
 
   // Lock por (cuit, entorno, ptoVta, tipoCbte): serializa la emision para que dos
   // requests no lean el mismo "ultimo autorizado" y colisionen el numero.
-  return withTokenRetry(c, SERVICE, config.env, () =>
+  const out = await withTokenRetry(c, SERVICE, config.env, () =>
     db.withLock(`emit:wsfe:${c}:${config.env}:${ptoVta}:${tipoCbte}`, () => emitir(c, inv, { ptoVta, tipoCbte, concepto, idem })));
+  // "enviarPorEmail": el PDF al receptor. Nunca hace fallar la emision (el CAE ya salio).
+  if (inv.enviarPorEmail && out && out.aprobado) {
+    const email = await require('./envioComprobante').despuesDeEmitir(out, inv);
+    if (email) return { ...out, email };
+  }
+  return out;
 }
 
 /**
@@ -255,17 +268,21 @@ async function authorizeInvoice(cuit, inv) {
  * (test/wsfev1Xml.test.js lo valida contra test/fixtures/wsfev1.wsdl).
  */
 function armarFeCAEReq(inv, { ptoVta, tipoCbte, concepto, numero, cbteFecha, caea = null, fchHsGen = null }) {
-  // Para Servicios (concepto 2 o 3) ARCA exige fechas de servicio y vto de pago.
+  // Para Servicios (concepto 2 o 3) ARCA exige fechas de servicio y vto de pago. En FCE MiPyME
+  // (manual 4.8): la factura lleva FchVtoPago siempre, aun de productos (10163), y sus notas no la
+  // llevan salvo que sean de anulacion (10175).
+  const dop = require('./datosOperacion');
+  const fceFactura = dop.FCE_FACTURAS.includes(Number(tipoCbte));
+  const fceNota = dop.FCE_NOTAS.includes(Number(tipoCbte));
+  const anulacion = (Array.isArray(inv.opcionales) ? inv.opcionales : []).some((o) => String(o.id) === '22' && o.valor === 'S');
+  const conVto = fceFactura || (fceNota ? anulacion && !!inv.fechaVtoPago : concepto === 2 || concepto === 3);
   let serviceDates = '';
   if (concepto === 2 || concepto === 3) {
     const fd = fmtDate(inv.fechaServicioDesde) || cbteFecha;
     const fh = fmtDate(inv.fechaServicioHasta) || cbteFecha;
-    const fv = fmtDate(inv.fechaVtoPago) || cbteFecha;
-    serviceDates =
-      `<ar:FchServDesde>${fd}</ar:FchServDesde>` +
-      `<ar:FchServHasta>${fh}</ar:FchServHasta>` +
-      `<ar:FchVtoPago>${fv}</ar:FchVtoPago>`;
+    serviceDates = `<ar:FchServDesde>${fd}</ar:FchServDesde><ar:FchServHasta>${fh}</ar:FchServHasta>`;
   }
+  if (conVto) serviceDates += `<ar:FchVtoPago>${fmtDate(inv.fechaVtoPago) || cbteFecha}</ar:FchVtoPago>`;
 
   const detalle =
     `<ar:FeDetReq><ar:${caea ? 'FECAEADetRequest' : 'FECAEDetRequest'}>` +
@@ -296,6 +313,7 @@ function armarFeCAEReq(inv, { ptoVta, tipoCbte, concepto, numero, cbteFecha, cae
     buildCbtesAsoc(inv.comprobantesAsociados) +
     buildTributos(inv.tributos) +
     buildAlicuotas(inv.alicuotasIva) +
+    buildOpcionales(inv.opcionales) +
     buildActividades(inv.actividades) +
     // CAEA (FECAEARegInformativo): FECAEADetRequest = FEDetRequest + CAEA + CbteFchHsGen.
     (caea ? `<ar:CAEA>${escapeXml(caea)}</ar:CAEA><ar:CbteFchHsGen>${escapeXml(fchHsGen || '')}</ar:CbteFchHsGen>` : '') +
@@ -418,6 +436,9 @@ async function emitir(cuit, inv, { ptoVta, tipoCbte, concepto, idem }) {
     fechaServicioDesde: inv.fechaServicioDesde || null,
     fechaServicioHasta: inv.fechaServicioHasta || null,
     fechaVtoPago: inv.fechaVtoPago || null,
+    // 2.8.11: Opcionales (FCE: CBU, alias, transferencia, anulacion) y decimales del PDF.
+    opcionales: Array.isArray(inv.opcionales) ? inv.opcionales : [],
+    decimales: inv.decimales || 2,
   };
 
   // Persistimos solo los aprobados (los rechazados quedan en el log de requests).

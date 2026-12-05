@@ -10,9 +10,10 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { cargarUi } = require('./fixtures/uiHarness');
 
-async function pantalla({ tipo = 11, condicion = 5 } = {}) {
-  const { ui, $, pedidos } = cargarUi((url) => (url === '/api/tenants'
-    ? { ok: true, tenants: [{ cuit: '20111111112', nombre: 'Demo', tieneCertificado: true }] } : undefined), { estricto: true });
+async function pantalla({ tipo = 11, condicion = 5, smtp = false, responder = () => undefined } = {}) {
+  const { ui, $, pedidos, envios } = cargarUi((url) => (url === '/api/tenants'
+    ? { ok: true, tenants: [{ cuit: '20111111112', nombre: 'Demo', tieneCertificado: true }] } : responder(url)), { estricto: true });
+  ui.SMTP = smtp;
   await ui.vEmitir();
   $('#e_cuit').value = '20111111112';
   $('#e_pv').value = '4';
@@ -30,7 +31,8 @@ async function pantalla({ tipo = 11, condicion = 5 } = {}) {
   const linea = (i, campos) => { for (const [k, v] of Object.entries(campos)) ui.emSet('items', i, k, v); };
   const cuerpo = () => JSON.parse(JSON.stringify(ui.cuerpoEmision()));
   const mando = (p) => pedidos.some((u) => u.startsWith(p));
-  return { ui, $, linea, cuerpo, mando };
+  const enviado = (p) => { const e = envios.find((x) => x.url === p); return e && JSON.parse(e.body); };
+  return { ui, $, linea, cuerpo, mando, enviado };
 }
 const tick = () => new Promise((ok) => { setTimeout(ok, 0); });
 const EMITIR = '/api/wsfev1/comprobantes';
@@ -301,4 +303,159 @@ test('la pantalla tiene las secciones de RCEL y las alícuotas con el id correct
   assert.match(filas, /<option value="3"[^>]*>0%<\/option>/);
   assert.match(filas, /kilogramos/);
   assert.match(filas, /Subtotal c\/IVA/);
+});
+
+// 2.8.11: FCE MiPyME, recibos, asociados según el tipo, decimales y envío por email.
+const CBU_PRUEBA = '2850590940090418135201';
+
+test('FCE A: pide CBU válido y vencimiento aunque sea de productos; manda CBU, alias y transferencia', async () => {
+  const { ui, $, linea, cuerpo, mando } = await pantalla({ tipo: 201, condicion: 1 });
+  assert.strictEqual($('#e_fcebox').hidden, false);
+  assert.strictEqual($('#e_fcefac').hidden, false);
+  assert.strictEqual($('#e_fcenota').hidden, true);
+  assert.strictEqual($('#e_fcevtobox').hidden, false, 'con productos el vencimiento está en el bloque FCE');
+  linea(0, { descripcion: 'Equipo', precioUnitario: '1000', alicuotaIva: '5' });
+  $('#e_cbu').value = '';
+  ui.emitir(); await tick();
+  assert.ok(!mando(EMITIR));
+  assert.match($('#e_result').innerHTML, /Falta el CBU/);
+  $('#e_cbu').value = '2850590940090418135200';
+  ui.emitir(); await tick();
+  assert.ok(!mando(EMITIR));
+  assert.match($('#e_result').innerHTML, /CBU no es válido/);
+  $('#e_cbu').value = CBU_PRUEBA;
+  $('#e_fcevto').value = '2026-12-01';
+  ui.emitir(); await tick();
+  assert.ok(!mando(EMITIR));
+  assert.match($('#e_result').innerHTML, /anterior a la fecha/);
+  $('#e_fcevto').value = '2027-01-03';
+  $('#e_alias').value = 'mi.alias.cbu';
+  $('#e_transf').value = 'ADC';
+  const b = cuerpo();
+  assert.deepStrictEqual(b.fce, { cbu: CBU_PRUEBA, transferencia: 'ADC', alias: 'mi.alias.cbu' });
+  assert.strictEqual(b.fechaVtoPago, '2027-01-03');
+  assert.strictEqual(b.importeIva, 210, 'la FCE A discrimina IVA como la Factura A');
+  ui.emitir(); await tick();
+  assert.ok(mando(EMITIR));
+});
+
+test('nota de crédito FCE: anulación, asociado con fecha obligatoria y vencimiento solo si anula', async () => {
+  const { ui, $, linea, cuerpo, mando } = await pantalla({ tipo: 213 });
+  assert.strictEqual($('#e_fcefac').hidden, true);
+  assert.strictEqual($('#e_fcenota').hidden, false);
+  assert.strictEqual($('#e_fcevtobox').hidden, true);
+  linea(0, { descripcion: 'Rechazo', precioUnitario: '100' });
+  assert.match($('#e_asoc').innerHTML, /<option value="211" selected>/, 'arranca asociando la FCE C');
+  ui.emSet('asoc', 0, 'puntoVenta', '4');
+  ui.emSet('asoc', 0, 'numero', '9');
+  ui.emitir(); await tick();
+  assert.ok(!mando(EMITIR));
+  assert.match($('#e_result').innerHTML, /hace falta su fecha/);
+  ui.emSet('asoc', 0, 'fecha', '2026-11-20');
+  let b = cuerpo();
+  assert.deepStrictEqual(b.fce, { anulacion: false });
+  assert.strictEqual(b.fechaVtoPago, undefined);
+  $('#e_anulacion').checked = true;
+  ui.emCambioFce();
+  assert.strictEqual($('#e_fcevtobox').hidden, false);
+  $('#e_fcevto').value = '2026-12-20';
+  b = cuerpo();
+  assert.deepStrictEqual(b.fce, { anulacion: true });
+  assert.strictEqual(b.fechaVtoPago, '2026-12-20');
+  assert.deepStrictEqual(b.comprobantesAsociados, [{ tipo: 211, puntoVenta: 4, numero: 9, fecha: '2026-11-20' }]);
+  ui.emitir(); await tick();
+  assert.ok(mando(EMITIR));
+});
+
+test('fuera de FCE no se manda nada de FCE', async () => {
+  const { linea, cuerpo } = await pantalla({ tipo: 11 });
+  linea(0, { descripcion: 'X', precioUnitario: '1' });
+  const b = cuerpo();
+  for (const k of ['fce', 'fechaVtoPago', 'decimales', 'enviarPorEmail', 'comprobantesAsociados']) assert.strictEqual(b[k], undefined, k);
+});
+
+test('asociados según el tipo: Factura C no lleva; Factura A ofrece remitos; nota C, comprobantes C', async () => {
+  const c = await pantalla({ tipo: 11 });
+  assert.strictEqual(c.$('#e_asocbox').hidden, true);
+  const a = await pantalla({ tipo: 1, condicion: 1 });
+  assert.strictEqual(a.$('#e_asocbox').hidden, false);
+  a.ui.emAgregar('asoc');
+  const opciones = [...a.$('#e_asoc').innerHTML.matchAll(/<option value="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepStrictEqual(opciones, [88, 991]);
+  assert.match(a.$('#e_asoc').innerHTML, /tabaco/);
+  const n = await pantalla({ tipo: 13 });
+  const deNota = [...n.$('#e_asoc').innerHTML.matchAll(/<option value="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepStrictEqual(deNota, [11, 12, 13, 15]);
+  // Pasar de la nota a la factura C borra el asociado (no se puede mandar).
+  n.ui.emSet('asoc', 0, 'puntoVenta', '1');
+  n.ui.emSet('asoc', 0, 'numero', '5');
+  n.$('#e_tipo').value = '11';
+  n.ui.emCambioTipo();
+  n.linea(0, { descripcion: 'X', precioUnitario: '1' });
+  assert.strictEqual(n.cuerpo().comprobantesAsociados, undefined);
+});
+
+test('recibos: Recibo C es letra C y Recibo A discrimina IVA', async () => {
+  const c = await pantalla({ tipo: 15 });
+  c.linea(0, { descripcion: 'Cobro', precioUnitario: '100' });
+  assert.strictEqual(c.cuerpo().importeIva, 0);
+  const a = await pantalla({ tipo: 4, condicion: 1 });
+  a.linea(0, { descripcion: 'Cobro', precioUnitario: '100', alicuotaIva: '5' });
+  assert.strictEqual(a.cuerpo().importeIva, 21);
+  assert.match(a.$('#view').innerHTML, /Recibo A/);
+  assert.match(a.$('#view').innerHTML, /Factura de Crédito Electrónica MiPyME B/);
+});
+
+test('decimales: más decimales que los elegidos no se emite (no se redondea a escondidas); al elegirlos, viajan', async () => {
+  const { $, ui, linea, cuerpo, mando } = await pantalla({ tipo: 11 });
+  linea(0, { descripcion: 'Granel', cantidad: '1,2346', precioUnitario: '10,5' });
+  assert.strictEqual(cuerpo().decimales, undefined, 'con 2 (lo normal) no se manda');
+  ui.emitir(); await tick();
+  assert.ok(!mando(EMITIR));
+  assert.match($('#e_result').innerHTML, /Línea 1: la cantidad tiene más de 2 decimales/);
+  $('#e_dec').value = '4';
+  ui.recalc();
+  const b = cuerpo();
+  assert.strictEqual(b.items[0].cantidad, 1.2346);
+  assert.strictEqual(b.importeTotal, 12.96);
+  assert.strictEqual(b.decimales, 4);
+  ui.emitir(); await tick();
+  assert.ok(mando(EMITIR));
+});
+
+test('enviar por email: sin email no se emite; con email va "enviarPorEmail" y el resultado lo muestra', async () => {
+  const respuesta = { ok: true, comprobante: { aprobado: true, cae: '12345678901234', caeVencimiento: '20261214', cuit: '20111111112', puntoVenta: 4, tipoComprobante: 11, numero: 7, email: { enviado: true, to: 'cliente@ejemplo.com' } } };
+  const { ui, $, linea, mando, enviado } = await pantalla({ tipo: 11, smtp: true, responder: (u) => (u === EMITIR ? respuesta : undefined) });
+  assert.doesNotMatch($('#view').innerHTML, /id="e_mandar" disabled/);
+  linea(0, { descripcion: 'Honorarios', precioUnitario: '100' });
+  $('#e_mandar').checked = true;
+  $('#e_email').value = '';
+  ui.emitir(); await tick();
+  assert.ok(!mando(EMITIR));
+  assert.match($('#e_result').innerHTML, /falta el email/);
+  $('#e_email').value = 'cliente@ejemplo.com';
+  ui.emitir(); await tick(); await tick();
+  assert.strictEqual(enviado(EMITIR).enviarPorEmail, true);
+  assert.match($('#e_result').innerHTML, /Enviado a cliente@ejemplo.com/);
+  assert.match($('#e_result').innerHTML, /Volver a enviar/);
+  ui.emMandarMail('20111111112', 4, 11, 7, '#e_mailto');
+  await tick();
+  assert.ok(mando('/api/comprobantes/20111111112/4/11/7/email'));
+});
+
+test('sin SMTP en el servidor, la casilla de email está deshabilitada y no hay botón de reenvío', async () => {
+  const { $ } = await pantalla({ tipo: 11 });
+  assert.match($('#view').innerHTML, /id="e_mandar" disabled/);
+  assert.match($('#view').innerHTML, /no tiene correo configurado/);
+});
+
+test('lotes: emitir un item con "Mandar el PDF por email" lo pide al servidor', async () => {
+  const { ui, $, envios } = cargarUi((u) => (u.includes('/emitir') ? { ok: true, item: { estado: 'emitido', email_envio: { enviado: true, to: 'x@ejemplo.com' } } } : undefined));
+  $('#lt_mail').checked = true;
+  ui.itemAccion(3, 8, 'emitir'); await tick();
+  const e = envios.find((x) => x.url === '/api/lotes/3/items/8/emitir');
+  assert.deepStrictEqual(JSON.parse(e.body), { enviarPorEmail: true });
+  $('#lt_mail').checked = false;
+  ui.itemAccion(3, 9, 'emitir'); await tick();
+  assert.deepStrictEqual(JSON.parse(envios.find((x) => x.url === '/api/lotes/3/items/9/emitir').body), {});
 });

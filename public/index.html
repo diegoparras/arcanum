@@ -302,6 +302,7 @@
 <script>
 const $=(s,e=document)=>e.querySelector(s);
 let ME=null, ENV='—', FUNC={};
+var SMTP=false; // ¿el servidor puede mandar emails? (/api/config): habilita "Enviar por email".
 async function api(path,opts={}){
   const r=await fetch(path,{credentials:'include',headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});
   const ct=r.headers.get('content-type')||'';
@@ -423,7 +424,7 @@ function go(v){if(!disponible(v))v='panel';if(navMovil())cerrarNavMovil();if(typ
 async function boot(){
   try{ const me=await api('/api/auth/me'); ME=me.usuario; FUNC=me.funciones||{}; }catch(e){ showLogin(); return; }
   if(ME.debeCambiar){$('#loginView').classList.add('hidden');$('#appView').classList.remove('hidden');cambiarClave(true);return;}
-  try{ const c=await api('/api/config'); ENV=c.entorno; }catch{}
+  try{ const c=await api('/api/config'); ENV=c.entorno; SMTP=c.smtp===true; }catch{}
   $('#loginView').classList.add('hidden');$('#appView').classList.remove('hidden');
   medirTopbar();syncNavBtn();
   go((location.hash||'#panel').slice(1));
@@ -687,17 +688,52 @@ const EM_VENTA=[['contado','Contado'],['tarjeta_debito','Tarjeta de Débito'],['
 const EM_ALIC=[[5,'21%',21],[4,'10,5%',10.5],[6,'27%',27],[8,'5%',5],[9,'2,5%',2.5],[3,'0%',0],['E','Exento',0],['N','No gravado',0]];
 const EM_PCT=Object.fromEntries(EM_ALIC.map(a=>[a[0],a[2]]));
 const EM_TRIB=[[1,'Impuestos nacionales'],[2,'Impuestos provinciales'],[3,'Impuestos municipales'],[4,'Impuestos internos'],[5,'Ingresos Brutos'],[6,'Percepción de IVA'],[7,'Percepción de Ingresos Brutos'],[8,'Percepciones municipales'],[9,'Otras percepciones'],[13,'Percepción de IVA a no categorizado'],[99,'Otros']];
-const EM_TIPOS=[['C',[[11,'Factura C'],[12,'Nota de Débito C'],[13,'Nota de Crédito C']]],['B',[[6,'Factura B'],[7,'Nota de Débito B'],[8,'Nota de Crédito B']]],['A',[[1,'Factura A'],[2,'Nota de Débito A'],[3,'Nota de Crédito A']]]];
-const EM_ASOC_TIPOS=EM_TIPOS.flatMap(g=>g[1]);
+const EM_TIPOS=[['Comprobantes C',[[11,'Factura C'],[12,'Nota de Débito C'],[13,'Nota de Crédito C'],[15,'Recibo C']]],
+  ['Comprobantes B',[[6,'Factura B'],[7,'Nota de Débito B'],[8,'Nota de Crédito B'],[9,'Recibo B']]],
+  ['Comprobantes A',[[1,'Factura A'],[2,'Nota de Débito A'],[3,'Nota de Crédito A'],[4,'Recibo A']]],
+  ['Factura de Crédito Electrónica MiPyME (FCE)',[[211,'Factura de Crédito Electrónica MiPyME C'],[212,'Nota de Débito Electrónica MiPyME C'],[213,'Nota de Crédito Electrónica MiPyME C'],
+    [206,'Factura de Crédito Electrónica MiPyME B'],[207,'Nota de Débito Electrónica MiPyME B'],[208,'Nota de Crédito Electrónica MiPyME B'],
+    [201,'Factura de Crédito Electrónica MiPyME A'],[202,'Nota de Débito Electrónica MiPyME A'],[203,'Nota de Crédito Electrónica MiPyME A']]]];
+// Remitos que ARCA acepta como comprobante asociado (tienen que estar registrados y confirmados).
+const EM_REMITOS=[[91,'Remito R'],[88,'Remito electrónico de tabaco acondicionado'],[988,'Remito electrónico (código 988)'],[990,'Remito electrónico (código 990)'],
+  [991,'Remito electrónico (código 991)'],[993,'Remito electrónico harinero (automotor)'],[994,'Remito electrónico harinero (ferroviario)'],[995,'Remito electrónico cárnico'],
+  [996,'Remito electrónico (código 996)'],[997,'Remito electrónico (código 997)']];
+const EM_NOMBRE_ASOC=new Map([...EM_TIPOS.flatMap(g=>g[1]),...EM_REMITOS,[5,'Nota de Venta al contado A'],[10,'Nota de Venta al contado B'],
+  [34,'Comprobante A (RG 1415, Anexo I, ap. A, inc. f)'],[35,'Comprobante B (RG 1415, Anexo I, ap. A, inc. f)'],[39,'Otro comprobante A (RG 1415)'],[40,'Otro comprobante B (RG 1415)'],
+  [60,'Cuenta de Venta y Líquido Producto A'],[61,'Cuenta de Venta y Líquido Producto B'],[63,'Liquidación A'],[64,'Liquidación B']]);
+const EM_REM_NOTA_FCE=[91,88,988,990,991,993,994,995,996,997];
+/** Qué se puede asociar a cada tipo (manual WSFEv1, errores 10040 y 10157); igual que el servidor. */
+function emAsociables(t){switch(+t){
+  case 1:case 6:return [88,991];
+  case 2:case 3:return [1,2,3,4,5,34,39,60,63,88,991];
+  case 7:case 8:return [6,7,8,9,10,35,40,61,64,88,991];
+  case 12:case 13:return [11,12,13,15];
+  case 201:case 206:case 211:return [91,990,991,993,994,995];
+  case 202:case 203:return [201,202,203,...EM_REM_NOTA_FCE];
+  case 207:case 208:return [206,207,208,...EM_REM_NOTA_FCE];
+  case 212:case 213:return [211,212,213,...EM_REM_NOTA_FCE];
+  default:return [];}}
+const EM_TRANSF=[['SCA','Sistema de Circulación Abierta (SCA)'],['ADC','Agente de Depósito Colectivo (ADC)']];
 const EM_MONEDAS=[['DOL','Dólar estadounidense'],['060','Euro'],['012','Real']];
 let EM=null;
 const emLinea=()=>({codigo:'',descripcion:'',cantidad:'1',unidadMedida:'unidades',precioUnitario:'',bonifPct:'0',alicuotaIva:5});
 const emTributo=()=>({id:99,descripcion:'',baseImponible:'',alicuota:'',importe:''});
-const emAsoc=()=>({tipo:11,puntoVenta:'',numero:'',fecha:''});
+const emAsoc=t=>({tipo:emAsociables(t)[0]||11,puntoVenta:'',numero:'',fecha:''});
 function emReset(){EM={items:[emLinea()],tributos:[],asoc:[],medios:[],actividades:[]};}
-const emLetra=t=>[1,2,3].includes(+t)?'A':[6,7,8].includes(+t)?'B':'C';
+const emLetra=t=>[1,2,3,4,201,202,203].includes(+t)?'A':[6,7,8,9,206,207,208].includes(+t)?'B':'C';
 const esTipoC=t=>emLetra(t)==='C';
-const esNota=t=>[2,3,7,8,12,13].includes(+t);
+const esNota=t=>[2,3,7,8,12,13,202,203,207,208,212,213].includes(+t);
+const esFceFac=t=>[201,206,211].includes(+t);
+const esFceNota=t=>[202,203,207,208,212,213].includes(+t);
+/** CBU: 22 dígitos; el 8.º verifica los 7 primeros y el 22.º los 13 anteriores. */
+function emCbuValido(v){const s=String(v??'').trim();if(!/^\d{22}$/.test(s))return false;
+  const dv=(d,p)=>(10-([...d].reduce((a,x,i)=>a+Number(x)*p[i],0)%10))%10;
+  return dv(s.slice(0,7),[7,1,3,9,7,1,3])===+s[7]&&dv(s.slice(8,21),[3,9,7,1,3,9,7,1,3,9,7,1,3])===+s[21];}
+/** Decimales de cantidad y precio unitario (RCEL deja elegir de 2 a 6). */
+function emDec(){const e=$('#e_dec'),d=e?+e.value:2;return d>=2&&d<=6?d:2;}
+/** Cuántos decimales tiene un número (0,125 tiene 3). */
+function emDecimales(n){if(!Number.isFinite(n))return 0;const s=String(Math.abs(n));if(s.includes('e'))return 99;return (s.split('.')[1]||'').length;}
+const emEmailOk=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v||'').trim());
 // Redondeo a centavos sin el error binario: 38,535 (que en binario es 38,53499...) da 38,54.
 const emR2=x=>Math.round(Number((Number(x)*100).toPrecision(15)))/100;
 // Lee un número como lo escribe la gente: "1234,5", "1.234,56", "1.500" (mil quinientos),
@@ -741,7 +777,7 @@ async function vEmitir(){
   emReset();
   const hoy=emHoy();
   const opt=tenants.filter(t=>t.tieneCertificado).map(t=>`<option value="${esc(t.cuit)}">${esc(t.cuit)} — ${esc(t.nombre||'')}</option>`).join('');
-  const tipos=EM_TIPOS.map(([l,ts])=>`<optgroup label="Comprobantes ${l}">${ts.map(([c,n])=>`<option value="${c}">${n}</option>`).join('')}</optgroup>`).join('');
+  const tipos=EM_TIPOS.map(([l,ts])=>`<optgroup label="${l}">${ts.map(([c,n])=>`<option value="${c}">${n}</option>`).join('')}</optgroup>`).join('');
   v.innerHTML=`<h2>Emitir comprobante (WSFEv1)</h2>
    ${opt?'':'<p class="hint">No hay clientes con certificado cargado. Cargá uno en la pestaña Clientes.</p>'}
    <div class="card em-card"><h3>Datos de emisión</h3>
@@ -754,6 +790,14 @@ async function vEmitir(){
     <div id="e_periodo" hidden><div class="f3"><div><label for="e_fdesde">Período facturado desde</label><input id="e_fdesde" type="date" value="${hoy}"></div>
     <div><label for="e_fhasta">Hasta</label><input id="e_fhasta" type="date" value="${hoy}"></div>
     <div><label for="e_fvto">Vencimiento para el pago</label><input id="e_fvto" type="date" value="${hoy}"></div></div></div>
+    <div id="e_fcebox" hidden><h4 style="margin:16px 0 4px">Factura de Crédito Electrónica MiPyME</h4>
+     <p class="hint" style="margin:0 0 6px">El comprador tiene que ser una gran empresa obligada a recibirla, con domicilio fiscal electrónico. El CBU tiene que estar informado en ARCA a nombre del emisor.</p>
+     <div id="e_fcefac"><div class="f3"><div><label for="e_cbu">CBU del emisor</label><input id="e_cbu" class="mono" inputmode="numeric" maxlength="22" autocomplete="off" placeholder="22 números"></div>
+      <div><label for="e_alias">Alias del CBU <span class="hint">opcional</span></label><input id="e_alias" maxlength="20" autocomplete="off"></div>
+      <div><label for="e_transf">Transferencia</label><select id="e_transf">${EM_TRANSF.map(([c,n])=>`<option value="${c}">${n}</option>`).join('')}</select></div></div></div>
+     <div id="e_fcenota"><label class="chk em-chk"><input type="checkbox" id="e_anulacion" onchange="emCambioFce()"> Anula una factura que el comprador rechazó</label></div>
+     <div id="e_fcevtobox"><div class="f3"><div><label for="e_fcevto">Vencimiento para el pago</label><input id="e_fcevto" type="date" value="${hoy}"></div></div></div>
+    </div>
     <label class="chk em-chk" style="margin-top:12px"><input type="checkbox" id="e_mext" onchange="emCambioMoneda()"> Moneda extranjera</label>
     <div id="e_monbox" hidden><div class="f3"><div><label for="e_moneda">Moneda</label><select id="e_moneda">${EM_MONEDAS.map(([c,n])=>`<option value="${c}">${n} (${c})</option>`).join('')}</select></div>
     <div><label for="e_cotiz">Cotización</label><div class="em-par"><input id="e_cotiz" class="mono" inputmode="decimal" placeholder="0,00"><button type="button" onclick="emTraerCotizacion()">Traer de ARCA</button></div></div>
@@ -767,14 +811,16 @@ async function vEmitir(){
     <div><label for="e_docnro">Número de documento</label><input id="e_docnro" value="0" class="mono" inputmode="numeric"></div></div>
     <div class="f2"><div><label for="e_recnom">Nombre o razón social</label><input id="e_recnom" placeholder="Con CUIT: del padrón, si lo dejás vacío"></div>
     <div><label for="e_recdom">Domicilio comercial</label><input id="e_recdom" placeholder="Con CUIT: del padrón, si lo dejás vacío"></div></div>
-    <div class="f2"><div><label for="e_email">Email <span class="hint">opcional; queda guardado con el comprobante</span></label><input id="e_email" type="email" autocomplete="off" maxlength="254"></div><div></div></div>
+    <div class="f2"><div><label for="e_email">Email <span class="hint">opcional; queda guardado con el comprobante</span></label><input id="e_email" type="email" autocomplete="off" maxlength="254"></div>
+    <div class="em-abajo"><label class="chk em-chk"><input type="checkbox" id="e_mandar"${SMTP?'':' disabled'}> Enviar el PDF a ese email al emitir</label>${SMTP?'':'<span class="hint">El servidor no tiene correo configurado.</span>'}</div></div>
     <label>Condiciones de venta</label>
     <div class="em-medios">${EM_VENTA.map(([c,n])=>`<label class="chk em-chk"><input type="checkbox" onchange="emMedio('${c}',this.checked)"> ${n}</label>`).join('')}</div>
-    <label>Comprobantes asociados <span class="hint">obligatorio en notas de crédito y débito: el comprobante que corrigen</span></label>
-    <div id="e_asoc"></div><button type="button" class="ghost em-mas" onclick="emAgregar('asoc')">${I_MAS}Agregar comprobante asociado</button>
+    <div id="e_asocbox"><label>Comprobantes asociados <span class="hint" id="e_asocayuda"></span></label>
+    <div id="e_asoc"></div><button type="button" class="ghost em-mas" onclick="emAgregar('asoc')">${I_MAS}Agregar comprobante asociado</button></div>
    </div>
    <div class="card em-card"><h3>Detalle de la operación</h3>
     <p class="hint" id="e_detayuda"></p>
+    <div class="f3"><div><label for="e_dec">Decimales en cantidad y precio</label><select id="e_dec" onchange="recalc()">${[2,3,4,5,6].map(d=>`<option value="${d}">${d}</option>`).join('')}</select></div></div>
     <div id="e_lineas"></div><button type="button" class="ghost em-mas" onclick="emAgregar('items')">${I_MAS}Agregar línea</button>
     <label>Otros tributos <span class="hint">percepciones, impuestos internos y otros; se suman al total</span></label>
     <div id="e_tributos"></div><button type="button" class="ghost em-mas" onclick="emAgregar('tributos')">${I_MAS}Agregar tributo</button>
@@ -789,15 +835,36 @@ async function vEmitir(){
     <button class="primary" onclick="emitir()">Emitir y obtener CAE</button></div>
    </div><div id="e_result" style="margin-top:16px"></div>`;
   emCambioCondIva();
+  emCargarFce();
   emCambioTipo();
 }
-function emCambioTipo(){const t=+$('#e_tipo').value,l=emLetra(t);
-  if(esNota(t)&&!EM.asoc.length)EM.asoc.push(emAsoc());
+function emCambioTipo(){const t=+$('#e_tipo').value,l=emLetra(t),as=emAsociables(t);
+  // Los asociados se adaptan al tipo: lo que no se puede asociar pasa al primero permitido.
+  if(!as.length)EM.asoc=[];else EM.asoc.forEach(a=>{if(!as.includes(+a.tipo))a.tipo=as[0];});
+  if(esNota(t)&&!EM.asoc.length)EM.asoc.push(emAsoc(t));
+  $('#e_asocbox').hidden=!as.length;
+  $('#e_asocayuda').textContent=esFceNota(t)?'obligatorio: la factura que corrige, con su fecha'
+    :esNota(t)?'obligatorio en notas de crédito y débito: el comprobante que corrigen'
+    :'opcional: el remito de la operación (registrado y confirmado en ARCA)';
+  emCambioFce();
   $('#e_detayuda').textContent=l==='A'?'Precios sin IVA: a cada línea se le suma el IVA de su alícuota.'
     :l==='B'?'Precios finales, con el IVA incluido: Arcanum separa el neto y el IVA que pide ARCA.'
     :'Precios finales: los comprobantes C no discriminan IVA.';
   emPintar();}
-function emCambioConcepto(){$('#e_periodo').hidden=+$('#e_concepto').value===1;}
+function emCambioConcepto(){$('#e_periodo').hidden=+$('#e_concepto').value===1;emCambioFce();}
+/** FCE: la factura lleva CBU, alias y transferencia; la nota, si anula. Con productos, el vencimiento va acá. */
+function emCambioFce(){const t=+$('#e_tipo').value,fac=esFceFac(t),nota=esFceNota(t);
+  $('#e_fcebox').hidden=!(fac||nota);$('#e_fcefac').hidden=!fac;$('#e_fcenota').hidden=!nota;
+  $('#e_fcevtobox').hidden=!(+$('#e_concepto').value===1&&(fac||(nota&&$('#e_anulacion').checked===true)));}
+/** Vencimiento del pago: el de servicios, o el de la FCE de productos. */
+function emVtoPago(){const t=+$('#e_tipo').value;
+  if(+$('#e_concepto').value!==1)return $('#e_fvto').value||undefined;
+  return esFceFac(t)||(esFceNota(t)&&$('#e_anulacion').checked===true)?($('#e_fcevto').value||undefined):undefined;}
+// El CBU, el alias y la transferencia de la FCE se recuerdan por emisor en este navegador.
+const emFceClave=()=>'arcanum.fce.'+$('#e_cuit').value;
+function emCargarFce(){let g=null;try{g=JSON.parse(localStorage.getItem(emFceClave())||'null');}catch{}
+  $('#e_cbu').value=g&&g.cbu||'';$('#e_alias').value=g&&g.alias||'';$('#e_transf').value=g&&g.transferencia||'SCA';}
+function emGuardarFce(fce){try{localStorage.setItem(emFceClave(),JSON.stringify(fce));}catch{}}
 function emCambioMoneda(){$('#e_monbox').hidden=$('#e_mext').checked!==true;}
 function emCambioCondIva(){const c=+$('#e_condiva').value,docs=emDocsPara(c),v=String($('#e_doctipo').value);
   const sel=v!==''&&docs.includes(+v)?+v:docs[0];
@@ -806,7 +873,7 @@ function emCambioCondIva(){const c=+$('#e_condiva').value,docs=emDocsPara(c),v=S
 // Documento 99 ("sin identificar" o "Doc. (Otro)"): ARCA espera el número en 0.
 function emCambioDoc(){const sin=+$('#e_doctipo').value===99,n=$('#e_docnro');
   n.disabled=sin;if(sin)n.value='0';else if(String(n.value)==='0')n.value='';}
-function emCambioEmisor(){EM.actividades=[];$('#e_actbox').innerHTML='<button type="button" onclick="emTraerActividades()">Traer mis actividades de ARCA</button>';}
+function emCambioEmisor(){EM.actividades=[];$('#e_actbox').innerHTML='<button type="button" onclick="emTraerActividades()">Traer mis actividades de ARCA</button>';emCargarFce();}
 function emMedio(c,on){EM.medios=EM.medios.filter(x=>x!==c);if(on)EM.medios.push(c);}
 function emActividad(id,on){EM.actividades=EM.actividades.filter(x=>x!==id);if(on)EM.actividades.push(id);}
 async function emTraerActividades(){const box=$('#e_actbox');box.innerHTML='<p class="hint">Consultando a ARCA…</p>';
@@ -849,14 +916,14 @@ function emPintarTributos(){
   emFilas('#e_tributos',cols,EM.tributos.map((t,i)=>cols.map(([k,n])=>{const al=`aria-label="${n} del tributo ${i+1}"`;
     if(k==='id')return `<select ${al} onchange="emSet('tributos',${i},'id',this.value)">${EM_TRIB.map(([id,nn])=>`<option value="${id}"${+t.id===id?' selected':''}>${nn}</option>`).join('')}</select>`;
     return `<input${k==='descripcion'?' maxlength="80"':' class="mono" inputmode="decimal" maxlength="20"'}${k==='importe'?` id="emt_imp_${i}"`:''} value="${esc(t[k])}" ${al} oninput="emSet('tributos',${i},'${k}',this.value)">`;})),'tributos');}
-function emPintarAsoc(){
-  const cols=[['tipo','Tipo','minmax(160px,1.6fr)'],['puntoVenta','Punto de venta','minmax(90px,1fr)'],['numero','Número','minmax(100px,1fr)'],['fecha','Fecha (opcional)','minmax(130px,1fr)']];
+function emPintarAsoc(){const t=+$('#e_tipo').value,as=emAsociables(t);
+  const cols=[['tipo','Tipo','minmax(160px,1.6fr)'],['puntoVenta','Punto de venta','minmax(90px,1fr)'],['numero','Número','minmax(100px,1fr)'],['fecha',esFceNota(t)?'Fecha':'Fecha (opcional)','minmax(130px,1fr)']];
   emFilas('#e_asoc',cols,EM.asoc.map((a,i)=>cols.map(([k,n])=>{const al=`aria-label="${n} del comprobante asociado ${i+1}"`;
-    if(k==='tipo')return `<select ${al} onchange="emSet('asoc',${i},'tipo',this.value)">${EM_ASOC_TIPOS.map(([c,nn])=>`<option value="${c}"${+a.tipo===c?' selected':''}>${nn}</option>`).join('')}</select>`;
+    if(k==='tipo')return `<select ${al} onchange="emSet('asoc',${i},'tipo',this.value)">${as.map(c=>`<option value="${c}"${+a.tipo===c?' selected':''}>${esc(EM_NOMBRE_ASOC.get(c)||'Comprobante tipo '+c)}</option>`).join('')}</select>`;
     if(k==='fecha')return `<input type="date" value="${esc(a.fecha)}" ${al} onchange="emSet('asoc',${i},'fecha',this.value)">`;
     return `<input class="mono" inputmode="numeric" maxlength="8" value="${esc(a[k])}" ${al} oninput="emSet('asoc',${i},'${k}',this.value)">`;})),'asoc');}
 function emPintar(){emPintarLineas();emPintarTributos();emPintarAsoc();recalc();}
-function emAgregar(lista){if(!EM)emReset();EM[lista].push(lista==='items'?emLinea():lista==='tributos'?emTributo():emAsoc());emPintar();}
+function emAgregar(lista){if(!EM)emReset();EM[lista].push(lista==='items'?emLinea():lista==='tributos'?emTributo():emAsoc($('#e_tipo').value));emPintar();}
 function emQuitar(lista,i){EM[lista].splice(i,1);if(lista==='items'&&!EM.items.length)EM.items.push(emLinea());emPintar();}
 function emSet(lista,i,k,v){const x=EM[lista][i];if(!x)return;x[k]=v;
   // Tributo: con base y alícuota, el importe sale solo (se puede corregir a mano).
@@ -878,19 +945,29 @@ function emRevisar(c){const p=[],mal=v=>Number.isNaN(emLeer(v)),entero=v=>{const
     for(const [k,nom] of [['cantidad','la cantidad'],['precioUnitario','el precio'],['bonifPct','la bonificación']])
       if(mal(l[k]))p.push(`${n}: ${nom} "${String(l[k])}" no es un número.`);
     if(x.cant<0||x.pu<0)p.push(n+': la cantidad y el precio no pueden ser negativos. Para restar, emití una nota de crédito.');
-    if(x.bon<0||x.bon>100)p.push(n+': la bonificación tiene que estar entre 0 y 100%.');});
+    if(x.bon<0||x.bon>100)p.push(n+': la bonificación tiene que estar entre 0 y 100%.');
+    // Como RCEL: no se cargan más decimales que los elegidos (no se redondea sin avisar).
+    for(const [v,nom] of [[x.cant,'la cantidad'],[x.pu,'el precio']])if(emDecimales(v)>emDec())p.push(`${n}: ${nom} tiene más de ${emDec()} decimales. Elegí más decimales en "Decimales en cantidad y precio".`);});
   EM.tributos.forEach((t,i)=>{const n='Tributo '+(i+1);
     for(const k of ['baseImponible','alicuota','importe'])if(mal(t[k]))p.push(`${n}: "${String(t[k])}" no es un número.`);
     if(emNum(t.baseImponible)<0||emNum(t.alicuota)<0||emNum(t.importe)<0)p.push(n+': los importes no pueden ser negativos.');});
   if(!p.length&&!(c.total>0))p.push('Cargá al menos una línea con importe: el total da 0.');
   const dt=+$('#e_doctipo').value,dn=String($('#e_docnro').value||'').trim();
   if(dt!==99&&(!dn||/^0+$/.test(dn)))p.push('Falta el número de documento del receptor.');
-  let asociados=0;
+  const t=+$('#e_tipo').value;let asociados=0;
   EM.asoc.forEach((a,i)=>{if(!String(a.numero).trim()&&!String(a.puntoVenta).trim())return;asociados++;
     if(!entero(a.puntoVenta))p.push(`Comprobante asociado ${i+1}: falta el punto de venta.`);
-    if(!entero(a.numero))p.push(`Comprobante asociado ${i+1}: falta el número.`);});
-  if(esNota($('#e_tipo').value)&&!asociados)p.push('Las notas de crédito y débito necesitan el comprobante asociado que corrigen.');
+    if(!entero(a.numero))p.push(`Comprobante asociado ${i+1}: falta el número.`);
+    if(esFceNota(t)&&!a.fecha)p.push(`Comprobante asociado ${i+1}: en las notas de FCE hace falta su fecha.`);});
+  if(esNota(t)&&!asociados)p.push('Las notas de crédito y débito necesitan el comprobante asociado que corrigen.');
   if($('#e_mext').checked===true&&!(emLeer($('#e_cotiz').value)>0))p.push('Falta la cotización de la moneda extranjera (o no es un número). Podés traerla de ARCA.');
+  if(esFceFac(t)){const cbu=String($('#e_cbu').value||'').trim(),al=String($('#e_alias').value||'').trim();
+    if(!emCbuValido(cbu))p.push(cbu?'El CBU no es válido: son 22 números con sus dígitos verificadores.':'Falta el CBU del emisor: la Factura de Crédito Electrónica lo exige.');
+    if(al&&!/^[A-Za-z0-9.-]{6,20}$/.test(al))p.push('El alias del CBU tiene que tener de 6 a 20 letras, números, puntos o guiones.');}
+  const vto=emVtoPago(),fecha=$('#e_fecha').value;
+  if(esFceFac(t)&&!vto)p.push('Falta la fecha de vencimiento para el pago: la Factura de Crédito Electrónica la exige.');
+  if(vto&&fecha&&vto<fecha)p.push('El vencimiento para el pago no puede ser anterior a la fecha del comprobante.');
+  if($('#e_mandar').checked===true&&!emEmailOk($('#e_email').value))p.push('Para mandar el PDF por email falta el email del receptor (o no es válido).');
   return p;}
 /** Si la revisión encuentra algo, lo muestra y devuelve true: no se llama a la API. */
 function emFrenar(){const p=emRevisar(recalc());if(!p.length)return false;
@@ -915,14 +992,20 @@ function cuerpoEmision(){
     if(c.letra==='A')it.subtotalConIva=x.conIva;
     return it;});
   if(items.length)body.items=items;
-  if(concepto!==1)Object.assign(body,{fechaServicioDesde:$('#e_fdesde').value,fechaServicioHasta:$('#e_fhasta').value,fechaVtoPago:$('#e_fvto').value});
+  if(concepto!==1)Object.assign(body,{fechaServicioDesde:$('#e_fdesde').value,fechaServicioHasta:$('#e_fhasta').value});
+  const vto=emVtoPago();if(vto)body.fechaVtoPago=vto;
+  if(esFceFac(tipo)){body.fce={cbu:String($('#e_cbu').value||'').trim(),transferencia:$('#e_transf').value};
+    const al=String($('#e_alias').value||'').trim();if(al)body.fce.alias=al;}
+  else if(esFceNota(tipo))body.fce={anulacion:$('#e_anulacion').checked===true};
+  const dec=emDec();if(dec!==2)body.decimales=dec;
   if($('#e_mext').checked===true){body.moneda=$('#e_moneda').value;body.cotizacion=emNum($('#e_cotiz').value);body.pagaEnMonedaExtranjera=$('#e_mismamon').checked===true;}
-  const asoc=EM.asoc.filter(a=>String(a.numero).trim()).map(a=>{const o={tipo:+a.tipo,puntoVenta:+a.puntoVenta,numero:+a.numero};if(a.fecha)o.fecha=a.fecha;return o;});
+  const asoc=EM.asoc.filter(a=>String(a.numero).trim()&&emAsociables(tipo).includes(+a.tipo)).map(a=>{const o={tipo:+a.tipo,puntoVenta:+a.puntoVenta,numero:+a.numero};if(a.fecha)o.fecha=a.fecha;return o;});
   if(asoc.length)body.comprobantesAsociados=asoc;
   if(EM.medios.length)body.condicionesVenta=EM_VENTA.map(x=>x[0]).filter(x=>EM.medios.includes(x));
   const ref=$('#e_ref').value.trim();if(ref)body.referenciaComercial=[ref];
   if(EM.actividades.length)body.actividades=EM.actividades.slice();
   const mail=$('#e_email').value.trim();if(mail)body.receptorEmail=mail;
+  if($('#e_mandar').checked===true)body.enviarPorEmail=true;
   // Clave de idempotencia por formulario: un doble clic o un reintento no saca dos CAE.
   if(!window._idemEmitir)window._idemEmitir='ui-'+(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
   body.idempotencyKey=window._idemEmitir;
@@ -958,14 +1041,27 @@ async function emitir(){
       toast('ARCA no responde: quedó en la cola');return;}
     const c=r.comprobante;
     window._idemEmitir=null; // el proximo comprobante lleva clave nueva
+    if(body.fce&&body.fce.cbu)emGuardarFce({cbu:body.fce.cbu,alias:body.fce.alias||'',transferencia:body.fce.transferencia});
+    const em=c.email,ref=[`'${esc(encodeURIComponent(c.cuit))}'`,Number(c.puntoVenta),Number(c.tipoComprobante),Number(c.numero)].join(',');
     $('#e_result').innerHTML=`<div class="card"><span class="tag ok">APROBADO</span>
       <table style="margin-top:10px"><tr><th>CAE</th><td class="mono">${esc(c.cae)}</td></tr>
-      <tr><th>Vto CAE</th><td class="mono">${c.caeVencimiento}</td></tr>
-      <tr><th>Comprobante</th><td class="mono">${Number(c.puntoVenta)||0}-${Number(c.numero)||0}</td></tr></table>
-      <a href="/api/comprobantes/${encodeURIComponent(c.cuit)}/${Number(c.puntoVenta)}/${Number(c.tipoComprobante)}/${Number(c.numero)}/pdf"><button class="primary" style="margin-top:10px">Descargar PDF con QR</button></a></div>`;
-    toast('CAE obtenido'); }
+      <tr><th>Vto CAE</th><td class="mono">${esc(c.caeVencimiento)}</td></tr>
+      <tr><th>Comprobante</th><td class="mono">${Number(c.puntoVenta)||0}-${Number(c.numero)||0}</td></tr>
+      ${em?`<tr><th>Email</th><td>${em.enviado?'Enviado a '+esc(em.to):'No se envió: '+esc(em.error||'')}</td></tr>`:''}</table>
+      <a href="/api/comprobantes/${encodeURIComponent(c.cuit)}/${Number(c.puntoVenta)}/${Number(c.tipoComprobante)}/${Number(c.numero)}/pdf"><button class="primary" style="margin-top:10px">Descargar PDF con QR</button></a>
+      ${SMTP?`<div class="em-par" style="margin-top:10px"><input id="e_mailto" type="email" maxlength="254" aria-label="Email al que mandar el comprobante" placeholder="Email del receptor" value="${esc(body.receptorEmail||'')}"><button type="button" onclick="emMandarMail(${ref},'#e_mailto')">${em&&em.enviado?'Volver a enviar':'Enviar por email'}</button></div>`:''}</div>`;
+    toast('CAE obtenido'+(em?(em.enviado?' y enviado por email':' (el email no salió)'):'')); }
   catch(e){ $('#e_result').innerHTML=`<div class="card"><span class="tag no">RECHAZADO</span><p>${esc(e.message)}</p></div>`; }
 }
+/** Manda el PDF (original) por email; sin dirección usa el email guardado con el comprobante. */
+async function emMandarMail(cuit,pv,tipo,nro,campo){const to=String((campo&&$(campo)&&$(campo).value)||'').trim();
+  if(to&&!emEmailOk(to)){toast('Ese email no es válido',true);return;}
+  try{const r=await api(`/api/comprobantes/${cuit}/${Number(pv)}/${Number(tipo)}/${Number(nro)}/email`,{method:'POST',body:JSON.stringify(to?{email:to}:{})});
+    toast('Enviado a '+r.to);if(campo==='#cm_mailto')closeModal();}catch(e){toast(e.message,true);}}
+function pedirMail(cuit,pv,tipo,nro){
+  modal(`<h3>Enviar el comprobante por email</h3><p class="hint">Se manda el PDF original. Vacío = el email del receptor guardado con el comprobante.</p>
+    <label for="cm_mailto">Email</label><input id="cm_mailto" type="email" maxlength="254" autocomplete="off">
+    <div class="row" style="margin-top:16px"><button class="primary" onclick="emMandarMail('${esc(encodeURIComponent(cuit))}',${Number(pv)},${Number(tipo)},${Number(nro)},'#cm_mailto')">Enviar</button><button onclick="closeModal()">Cancelar</button></div>`);}
 
 /* ---------- MIS COMPROBANTES (via Fisherboy) ---------- */
 const MC={cuit:'',corrida:null,seq:0,url:null,timer:null,frameTimer:null};
@@ -1480,7 +1576,8 @@ function mcaToggleTodos(abrir){if(!abrir){MCA.abiertos=new Set();mcAnalisis();re
 const CATEGORIAS={facturacion:'Facturación',consultas:'Consultas',declaraciones:'Declaraciones y retenciones',trabajo:'Trabajo y seguridad social',agro:'Agro y remitos',aduana:'Aduana',otros:'Otros'};
 const CAT_ORDEN=Object.keys(CATEGORIAS);
 const catNombre=c=>CATEGORIAS[c]||String(c||'Otros').replace(/^./,x=>x.toUpperCase());
-const NOMBRE_TIPO={1:'Factura A',2:'ND A',3:'NC A',6:'Factura B',7:'ND B',8:'NC B',11:'Factura C',12:'ND C',13:'NC C',51:'Factura M',201:'FCE A',206:'FCE B',211:'FCE C'};
+const NOMBRE_TIPO={1:'Factura A',2:'ND A',3:'NC A',4:'Recibo A',6:'Factura B',7:'ND B',8:'NC B',9:'Recibo B',11:'Factura C',12:'ND C',13:'NC C',15:'Recibo C',51:'Factura M',52:'ND M',53:'NC M',54:'Recibo M',
+  201:'FCE A',202:'ND FCE A',203:'NC FCE A',206:'FCE B',207:'ND FCE B',208:'NC FCE B',211:'FCE C',212:'ND FCE C',213:'NC FCE C'};
 /* Paginador común a toda tabla (regla de la suite): 10, 25, 50, Todas o un número propio. El
    tamaño se recuerda por tabla en este navegador; la página vuelve a la 1 al cambiar filtros u
    orden. Uso: filas=pagCortar('clave',lista) y después pagHtml('clave',lista.length,'funcionQuePinta'). */
@@ -2074,7 +2171,7 @@ async function vComprobantes(){
 function pintarComprobantes(){
   pagTabla('comp_tabla','comprobantes',window._comps||[],'<th>CUIT</th><th>Comprobante</th><th>Tipo</th><th>Fecha</th><th>CAE</th><th>Total</th><th></th>',c=>`<tr><td class="mono">${esc(c.cuit)}</td><td class="mono nw">${String(c.punto_venta).padStart(4,'0')}-${String(c.numero).padStart(8,'0')}</td><td class="nw">${esc(NOMBRE_TIPO[c.tipo_cbte]||'Tipo '+c.tipo_cbte)}</td>
     <td class="mono nw">${esc((c.fecha||'').slice?.(0,10)||c.fecha||'')}</td><td class="mono">${esc(c.cae||'')}</td><td class="mono nw">${mcaPlata(c.importe_total)}</td>
-    <td>${c.origen==='importado'?'<span class="tag" title="Comprobante de un tercero, constatado con ARCA">Importado</span>':`<a href="/api/comprobantes/${encodeURIComponent(c.cuit)}/${Number(c.punto_venta)}/${Number(c.tipo_cbte)}/${Number(c.numero)}/pdf"><button class="ghost">PDF</button></a>`}</td></tr>`,'pintarComprobantes','<p class="hint" style="margin:0">Todavía no emitiste comprobantes.</p>');
+    <td>${c.origen==='importado'?'<span class="tag" title="Comprobante de un tercero, constatado con ARCA">Importado</span>':`<a href="/api/comprobantes/${encodeURIComponent(c.cuit)}/${Number(c.punto_venta)}/${Number(c.tipo_cbte)}/${Number(c.numero)}/pdf"><button class="ghost">PDF</button></a>${SMTP&&c.cae?`<button class="ghost" onclick="pedirMail('${esc(c.cuit)}',${Number(c.punto_venta)},${Number(c.tipo_cbte)},${Number(c.numero)})">Email</button>`:''}`}</td></tr>`,'pintarComprobantes','<p class="hint" style="margin:0">Todavía no emitiste comprobantes.</p>');
 }
 async function importarQr(){
   let tenants=[];try{tenants=(await api('/api/tenants')).tenants;}catch{}
@@ -2151,7 +2248,7 @@ async function nuevoLote(){
     <div><label>Perfil</label><select id="lt_perfil"><option value="pyme">PyME</option><option value="asociacion">Asociación (delegado)</option></select></div></div>
     <label>Nombre del lote</label><input id="lt_nombre" placeholder="Honorarios junio 2026">
     <label>Items (CSV)</label>
-    <p class="hint" style="margin:0 0 8px">Bajá la plantilla, completala en Excel (una fila por comprobante) y cargala. Columnas: nombre, cuit, docTipo, docNro, condicionIva, email, tipoComprobante, puntoVenta, concepto, descripcion, importeNeto, importeIva, importeTotal y periodo. La descripción sale en el PDF; con solo el total alcanza para Factura C.</p>
+    <p class="hint" style="margin:0 0 8px">Bajá la plantilla, completala en Excel (una fila por comprobante) y cargala. Columnas: nombre, cuit, docTipo, docNro, condicionIva, email, tipoComprobante, puntoVenta, concepto, descripcion, importeNeto, importeIva, importeTotal, periodo, condicionesVenta, referenciaComercial y actividades. La descripción sale en el PDF; con solo el total alcanza para Factura C. Las últimas tres son opcionales: varios valores en una celda van separados por "|".</p>
     <div class="row" style="margin-bottom:8px"><a href="/api/lotes/plantilla.csv" download><button type="button">Descargar plantilla</button></a>
     <label class="btn-archivo">Cargar archivo<input type="file" accept=".csv,text/csv,text/plain" style="display:none" onchange="leerCsvLote(this)"></label></div>
     <textarea id="lt_csv" rows="6" class="mono" placeholder="nombre;cuit;docTipo;docNro;condicionIva;email;tipoComprobante;puntoVenta;concepto;descripcion;importeNeto;importeIva;importeTotal;periodo
@@ -2173,6 +2270,7 @@ async function verLote(id){
   const v=$('#view');const {lote}=await api('/api/lotes/'+id);const r=lote.resumen;
   if(window._loteId!==id)pagReiniciar('lote');window._loteId=id;window._lote=lote;
   v.innerHTML=`<div class="row"><button class="ghost" onclick="vFacturador()">← Lotes</button><h2 style="margin:0 auto 0 8px">${esc(lote.nombre)}</h2>
+     <label class="chk em-chk" title="${SMTP?'Al emitir, cada cliente con email recibe su PDF':'El servidor no tiene correo configurado'}"><input type="checkbox" id="lt_mail"${SMTP?'':' disabled'}> Mandar el PDF por email</label>
      <button onclick="emitirTodo(${Number(id)})">Emitir pendientes</button>
      <a href="/api/lotes/${Number(id)}/export.csv"><button>CSV</button></a></div>
    <p class="hint">${esc(lote.cuit)} · perfil ${esc(lote.perfil)} · ${r.total} items — ${r.emitidos} emitidos, ${r.recibidos} recibidos, ${r.pendientes} pendientes</p>
@@ -2193,11 +2291,17 @@ function pintarLote(){
 async function itemAccion(loteId,itemId,accion){
   if(accion==='recibido'){const cae=prompt('CAE del comprobante recibido (opcional):','');if(cae===null)return;
     try{await api(`/api/lotes/${loteId}/items/${itemId}/recibido`,{method:'POST',body:JSON.stringify({cae:cae||null})});toast('Marcado recibido');verLote(loteId);}catch(e){toast(e.message,true);}return;}
-  try{await api(`/api/lotes/${loteId}/items/${itemId}/${accion}`,{method:'POST',body:'{}'});
-    toast(accion==='emitir'?'Comprobante emitido':accion==='solicitar'?'Solicitud enviada':'OK');verLote(loteId);}catch(e){toast(e.message,true);}
+  const mail=accion==='emitir'&&ltMail();
+  try{const r=await api(`/api/lotes/${loteId}/items/${itemId}/${accion}`,{method:'POST',body:JSON.stringify(mail?{enviarPorEmail:true}:{})});
+    const em=r.item&&r.item.email_envio;
+    toast(accion==='emitir'?'Comprobante emitido'+(em?(em.enviado?' y enviado por email':' (el email no salió: '+em.error+')'):''):accion==='solicitar'?'Solicitud enviada':'OK',!!(em&&!em.enviado));verLote(loteId);}catch(e){toast(e.message,true);}
 }
-async function emitirTodo(id){if(!await confirmar({titulo:'Emitir el lote',texto:'Se pide el CAE a ARCA de todos los comprobantes pendientes de este lote.',si:'Emitir todo'}))return;
-  try{const r=await api('/api/lotes/'+id+'/emitir',{method:'POST',body:'{}'});toast(`Emitidos ${r.emitidos}/${r.total}`);verLote(id);}catch(e){toast(e.message,true);}
+const ltMail=()=>{const e=$('#lt_mail');return !!e&&e.checked===true;};
+async function emitirTodo(id){const mail=ltMail();
+  if(!await confirmar({titulo:'Emitir el lote',texto:'Se pide el CAE a ARCA de todos los comprobantes pendientes de este lote.'+(mail?'\nCada cliente con email recibe su PDF.':''),si:'Emitir todo'}))return;
+  try{const r=await api('/api/lotes/'+id+'/emitir',{method:'POST',body:JSON.stringify(mail?{enviarPorEmail:true}:{})});
+    const env=(r.resultados||[]).filter(x=>x.email&&x.email.enviado).length;
+    toast(`Emitidos ${r.emitidos}/${r.total}`+(mail?` · ${env} por email`:''));verLote(id);}catch(e){toast(e.message,true);}
 }
 
 /* ---------- USUARIOS ---------- */

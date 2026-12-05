@@ -644,7 +644,7 @@ const vistaPreviaTool = {
     type: 'object',
     properties: {
       puntoVenta: { type: 'integer', minimum: 1, description: 'Punto de venta.' },
-      tipoComprobante: { type: 'integer', description: 'Codigo ARCA: 11 Factura C, 6 Factura B, 1 Factura A, 13/8/3 notas de credito.' },
+      tipoComprobante: { type: 'integer', description: 'Codigo ARCA: 11 Factura C, 6 Factura B, 1 Factura A, 13/8/3 notas de credito, 12/7/2 notas de debito, 15/9/4 recibos C/B/A, 211/206/201 Factura de Credito Electronica MiPyME (FCE) C/B/A y 213/208/203 y 212/207/202 sus notas de credito y debito.' },
       concepto: { type: 'integer', enum: [1, 2, 3], description: '1 productos, 2 servicios, 3 ambos. Por defecto 1.' },
       tipoDocReceptor: { type: 'integer', description: '80 CUIT, 86 CUIL, 96 DNI, 99 consumidor final sin identificar.' },
       nroDocReceptor: { type: 'string', description: 'Numero de documento del receptor ("0" si es consumidor final sin identificar).' },
@@ -693,12 +693,20 @@ const vistaPreviaTool = {
       },
       comprobantesAsociados: {
         type: 'array',
-        description: 'Obligatorio en notas de credito y debito: el comprobante que corrigen.',
+        description: 'Obligatorio en notas de credito y debito: el comprobante que corrigen. Tambien remitos (91 Remito R, 88, 991, 993, 994, 995...) donde ARCA los admite. Que se puede asociar a cada tipo esta en catalogos_facturacion (asociablesPorTipo). En notas de FCE cada uno lleva su fecha.',
         items: { type: 'object', properties: { tipo: { type: 'integer' }, puntoVenta: { type: 'integer' }, numero: { type: 'integer' }, cuit: { type: 'string' }, fecha: { type: 'string' } }, required: ['tipo', 'puntoVenta', 'numero'] },
       },
       fechaServicioDesde: { type: 'string' },
       fechaServicioHasta: { type: 'string' },
-      fechaVtoPago: { type: 'string' },
+      fechaVtoPago: { type: 'string', description: 'AAAA-MM-DD. En servicios; en la Factura de Credito Electronica es obligatoria aunque sea de productos.' },
+      fce: {
+        type: 'object',
+        description: 'Solo Factura de Credito Electronica MiPyME (201 a 213). Factura: cbu (22 digitos, informado en ARCA a nombre del emisor), alias (opcional) y transferencia (SCA o ADC). Notas: anulacion (true si anula una factura que el comprador rechazo).',
+        properties: { cbu: { type: 'string' }, alias: { type: 'string' }, transferencia: { type: 'string', enum: ['SCA', 'ADC'] }, anulacion: { type: 'boolean' } },
+        additionalProperties: false,
+      },
+      opcionales: { type: 'array', description: 'Opcional. Datos opcionales de WSFEv1 por codigo (FEParamGetTiposOpcional), para regimenes especiales.', items: { type: 'object', properties: { id: { type: 'string' }, valor: { type: 'string' } }, required: ['id', 'valor'] } },
+      decimales: { type: 'integer', minimum: 2, maximum: 6, description: 'Opcional. Decimales de cantidad y precio unitario en el PDF (2 por defecto), como en RCEL.' },
       moneda: { type: 'string', description: 'PES por defecto. DOL, 060 (euro), etc.' },
       cotizacion: { type: 'number', description: 'Obligatoria si la moneda no es PES.' },
       pagaEnMonedaExtranjera: { type: 'boolean', description: 'Con moneda extranjera: true si el cliente paga en esa misma moneda (CanMisMonExt = S).' },
@@ -724,8 +732,9 @@ const catalogosTool = {
   titulo: 'Catalogos para facturar (unidades, condiciones de venta, documentos)',
   descripcion:
     'Los catalogos que usa RCEL al facturar y que vista_previa_comprobante acepta: unidades de medida, condiciones de venta, '
-    + 'condiciones frente al IVA del receptor con los documentos que admite cada una, alicuotas de IVA (id de ARCA y porcentaje) '
-    + 'y tipos de otros tributos. Con "cuit_emisor" agrega sus actividades segun ARCA (FEParamGetActividades). Solo lectura.',
+    + 'condiciones frente al IVA del receptor con los documentos que admite cada una, alicuotas de IVA (id de ARCA y porcentaje), '
+    + 'tipos de otros tributos, tipos de comprobante (con recibos y FCE), remitos, que se puede asociar a cada tipo, '
+    + 'transferencias de la FCE y decimales. Con "cuit_emisor" agrega sus actividades segun ARCA (FEParamGetActividades). Solo lectura.',
   esquema: {
     type: 'object',
     properties: { cuit_emisor: { type: 'string', description: 'Opcional. CUIT emisor con certificado en Arcanum, para traer sus actividades.' } },

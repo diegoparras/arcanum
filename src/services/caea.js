@@ -101,7 +101,7 @@ function crear({ repo, wsfev1, webhooks, ahora = () => new Date() } = {}) {
     const cfg = await configActiva(cuit);
     if (!cfg) throw err('Este CUIT no tiene CAEA prendido', 409);
     // Los mismos datos de la operación que guarda la emisión con CAE (condición de venta, referencia...).
-    const cuerpo = { ...item.cuerpo, ...require('./datosOperacion').extrasOperacion(item.cuerpo), puntoVenta: Number(cfg.punto_venta) };
+    const cuerpo = { ...item.cuerpo, ...require('./datosOperacion').extrasOperacion(item.cuerpo, { cuit }), puntoVenta: Number(cfg.punto_venta) };
     const fecha = cuerpo.fecha || ymd(ahora());
     const vig = await repo.vigente(cuit, fecha);
     if (!vig) throw err(`No hay un CAEA vigente para el ${fecha}: no se puede emitir en contingencia`, 409);
@@ -122,7 +122,8 @@ function crear({ repo, wsfev1, webhooks, ahora = () => new Date() } = {}) {
       };
       await repo.persistir(cuit, out, item.idempotency_key);
       await webhooks.emitir('comprobante_emitido', out).catch(() => {});
-      return out;
+      const email = cuerpo.enviarPorEmail ? await require('./envioComprobante').despuesDeEmitir(out, cuerpo) : undefined;
+      return email ? { ...out, email } : out;
     });
   }
 

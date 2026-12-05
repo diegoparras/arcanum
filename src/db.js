@@ -182,6 +182,8 @@ CREATE INDEX IF NOT EXISTS lote_items_lote_idx ON lote_items (lote_id);
 -- 2.8.9: descripcion (linea de detalle del PDF) y condicion de IVA del receptor por item.
 ALTER TABLE lote_items ADD COLUMN IF NOT EXISTS descripcion TEXT;
 ALTER TABLE lote_items ADD COLUMN IF NOT EXISTS condicion_iva INT;
+-- 2.8.11: datos de la operacion de RCEL por item (condiciones de venta, referencia, actividades).
+ALTER TABLE lote_items ADD COLUMN IF NOT EXISTS extras JSONB;
 
 -- Claves de API con rol (integraciones: n8n, SecretarIA). Solo se guarda el hash.
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS prefix TEXT;

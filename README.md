@@ -63,7 +63,7 @@ Y vuelve el CAE, el número y el link al PDF con el QR de ARCA. Si la conexión 
 <td width="50%" valign="top">
 
 **Facturar sin sobresaltos**
-Factura A, B, C, M y de exportación. Vista previa que valida contra ARCA antes de pedir el CAE. PDF idéntico al de ARCA, con QR. Idempotencia para no duplicar nunca.
+Factura A, B, C, M, recibos, Factura de Crédito Electrónica MiPyME y de exportación, con los mismos datos que "Comprobantes en línea" de ARCA. Vista previa que valida contra ARCA antes de pedir el CAE. PDF idéntico al de ARCA, con QR, que se puede mandar por email al cliente. Idempotencia para no duplicar nunca.
 
 </td>
 <td width="50%" valign="top">
@@ -221,6 +221,7 @@ Cada servicio del catálogo describe cómo arma ARCA sus credenciales, así que 
 | `POST /api/ws/{servicio}/{operación}` | Cualquier operación de cualquier servicio del catálogo |
 | `GET /api/services` · `/{id}/operaciones` | Catálogo e introspección del WSDL en vivo |
 | `GET /api/comprobantes` · `/export.csv` · `/{…}/pdf` | Comprobantes, CSV y PDF con QR |
+| `POST /api/comprobantes/{…}/email` | Manda el PDF del comprobante por email al receptor |
 | `GET /api/mis-comprobantes/{cuit}` · `/analisis` | Mis Comprobantes y su análisis |
 | `GET /api/mis-comprobantes/{cuit}/recibidos` | Recibidos de un período y qué parte está bajada (para conciliar con Factorum) |
 | `GET /api/mis-comprobantes/{cuit}/emitidos` | Emitidos de un período con el detalle por alícuota y qué parte está bajada (para el libro de ventas de Factorum) |
@@ -322,6 +323,8 @@ ARCA no publica Mis Comprobantes como Web Service: Arcanum lo baja operando el p
 **Contingencia.** Emitiendo con `"contingencia": true`, si ARCA no responde el comprobante queda en cola (`202`) y sale solo cuando vuelve. Si el pedido llegó pero la respuesta no, se consulta ese número y se adopta el CAE. Con CAEA (opcional por CUIT) se emite igual si ARCA sigue caído, y se informa todo al volver. **Traer lo emitido por fuera** suma lo facturado en la web de ARCA u otro sistema.
 
 **PDF.** Por defecto, igual al de ARCA (original, duplicado y triplicado) y con su mismo nombre de archivo. Se puede elegir otro modelo y una plantilla de nombre. Los datos del emisor se completan del padrón y se editan en Clientes → Datos fiscales.
+
+**Envío por email.** Con el correo configurado (`ARCANUM_SMTP_HOST`, `ARCANUM_SMTP_PORT`, `ARCANUM_SMTP_USER`, `ARCANUM_SMTP_PASS` y `ARCANUM_SMTP_FROM`), el PDF original se manda al cliente al emitir (`"enviarPorEmail": true`, también en los lotes) o después, desde Comprobantes o con `POST /api/comprobantes/{cuit}/{pv}/{tipo}/{nro}/email`. Si el email falla, la emisión no falla: la respuesta dice que no salió y por qué. Cada envío queda registrado en el comprobante.
 
 **Backups.** Diarios y cifrados, en `/data/backups` (se guardan los últimos 14). Necesitan `ARCANUM_MASTER_KEY` o `ARCANUM_BACKUP_KEY` por entorno. Se restauran con `src/tools/restaurar-backup.js`, primero en simulacro.
 

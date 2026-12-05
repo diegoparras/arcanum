@@ -61,7 +61,9 @@ async function cuitDe(loteId) {
 
 // Columnas del CSV de un lote, en el orden de la plantilla. Todas son opcionales salvo el importe.
 const COLUMNAS_CSV = ['nombre', 'cuit', 'docTipo', 'docNro', 'condicionIva', 'email', 'tipoComprobante', 'puntoVenta',
-  'concepto', 'descripcion', 'importeNeto', 'importeIva', 'importeTotal', 'periodo'];
+  'concepto', 'descripcion', 'importeNeto', 'importeIva', 'importeTotal', 'periodo',
+  // 2.8.11: datos de la operación (como RCEL). En una celda, varios valores van separados por "|".
+  'condicionesVenta', 'referenciaComercial', 'actividades'];
 
 /** Separa un CSV en filas y celdas (RFC 4180: comillas, comillas dobles y saltos dentro de comillas). */
 function filasCsv(text, sep) {
@@ -99,8 +101,8 @@ function parseCsv(text) {
 /** Plantilla para completar en Excel: BOM (acentos), ";" y dos filas de ejemplo que se cargan tal cual. */
 function plantillaCsv() {
   const ejemplos = [
-    ['Consumidor final', '', '99', '0', '5', '', '11', '1', '2', 'Honorarios profesionales noviembre 2026', '', '', '85000', '2026-11'],
-    ['Cliente SA', '30711111118', '80', '30711111118', '1', 'pagos@cliente.com.ar', '1', '1', '2', 'Asesoramiento contable noviembre 2026', '100000', '21000', '121000', '2026-11'],
+    ['Consumidor final', '', '99', '0', '5', '', '11', '1', '2', 'Honorarios profesionales noviembre 2026', '', '', '85000', '2026-11', 'contado', '', ''],
+    ['Cliente SA', '30711111118', '80', '30711111118', '1', 'pagos@cliente.com.ar', '1', '1', '2', 'Asesoramiento contable noviembre 2026', '100000', '21000', '121000', '2026-11', 'transferencia|cuenta_corriente', 'OC 1234', ''],
   ];
   return '\uFEFF' + [COLUMNAS_CSV, ...ejemplos].map((f) => f.map((v) => celdaCsv(v, ';')).join(';')).join('\r\n') + '\r\n';
 }
@@ -132,8 +134,25 @@ function emailItem(v) {
   return e;
 }
 
+/** Una celda con varios valores ("a|b") o una lista -> lista sin vacíos. */
+const lista = (v) => (v == null ? [] : (Array.isArray(v) ? v : String(v).split('|')).map((x) => String(x).trim()).filter(Boolean));
+
+/** Datos de la operación de RCEL de una fila (valida con las mismas reglas que la emisión). */
+function extrasItem(raw) {
+  const op = require('./datosOperacion');
+  const condicionesVenta = lista(raw.condicionesVenta).map((x) => x.toLowerCase());
+  op.condicionVentaTexto(condicionesVenta); // 422 si hay un código desconocido
+  const extras = {
+    condicionesVenta,
+    referenciaComercial: op.normalizarReferencias(lista(raw.referenciaComercial)),
+    actividades: op.normalizarActividades(lista(raw.actividades)),
+  };
+  return Object.values(extras).some((x) => x.length) ? extras : null;
+}
+
 function normItem(raw) {
   return {
+    extras: extrasItem(raw),
     nombre: unaLinea(raw.nombre || raw.razonSocial),
     cuit: raw.cuit ? normalizeCuit(raw.cuit) : null,
     doc_tipo: pInt(raw.docTipo) != null ? pInt(raw.docTipo) : (raw.cuit ? 80 : 99),
@@ -162,10 +181,11 @@ async function crear(cuit, { nombre, perfil, items, csv }) {
     for (const it of filas) {
       await client.query(
         `INSERT INTO lote_items (lote_id, nombre, cuit, doc_tipo, doc_nro, email, concepto, periodo,
-           tipo_comprobante, punto_venta, importe_neto, importe_iva, importe_total, condicion_iva, descripcion)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+           tipo_comprobante, punto_venta, importe_neto, importe_iva, importe_total, condicion_iva, descripcion, extras)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [lote.id, it.nombre, it.cuit, it.doc_tipo, it.doc_nro, it.email, it.concepto, it.periodo,
-          it.tipo_comprobante, it.punto_venta, it.importe_neto, it.importe_iva, it.importe_total, it.condicion_iva, it.descripcion],
+          it.tipo_comprobante, it.punto_venta, it.importe_neto, it.importe_iva, it.importe_total, it.condicion_iva, it.descripcion,
+          it.extras ? JSON.stringify(it.extras) : null],
       );
     }
     return { ...lote, items: filas.length };
@@ -215,6 +235,59 @@ async function getItem(loteId, itemId) {
   return it;
 }
 
+/** Período "AAAA-MM" -> primer y último día del mes (para servicios). */
+function fechasDelPeriodo(periodo) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(periodo || '').trim());
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return null;
+  const ultimo = new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
+  return { desde: `${m[1]}-${m[2]}-01`, hasta: `${m[1]}-${m[2]}-${String(ultimo).padStart(2, '0')}` };
+}
+
+/** El comprobante que se pide a ARCA para un item (función pura: la prueban los tests). */
+function invDeItem(it, loteId, extra = {}) {
+  const tipo = it.tipo_comprobante || extra.tipoComprobante;
+  const pv = it.punto_venta || extra.puntoVenta;
+  if (!tipo || !pv) throw Object.assign(new Error('El item necesita tipoComprobante y puntoVenta'), { httpStatus: 422 });
+  // Si solo se cargo el total (caso tipico Factura C / monotributo), el neto = total
+  // y no hay IVA. Si vino el desglose, se respeta.
+  const total = Number(it.importe_total ?? 0);
+  let neto = it.importe_neto != null ? Number(it.importe_neto) : null;
+  let iva = it.importe_iva != null ? Number(it.importe_iva) : null;
+  if (neto == null && iva == null) { neto = total; iva = 0; }
+  else { neto = neto ?? 0; iva = iva ?? 0; }
+
+  const inv = {
+    puntoVenta: pv,
+    tipoComprobante: tipo,
+    concepto: it.concepto || 1,
+    tipoDocReceptor: it.doc_tipo || 99,
+    nroDocReceptor: it.doc_nro || '0',
+    condicionIvaReceptor: it.condicion_iva ?? extra.condicionIvaReceptor,
+    importeNeto: neto,
+    importeIva: iva,
+    importeTotal: total,
+    alicuotasIva: iva > 0 ? [{ id: alicuotaId(neto, iva, it.alicuota_id ?? extra.alicuotaId), baseImponible: neto, importe: iva }] : [],
+    idempotencyKey: `lote-${loteId}-item-${it.id}`,
+    receptorNombre: it.nombre,
+  };
+  // La descripción no viaja a ARCA: es la línea de detalle del PDF. A discrimina IVA (va por el
+  // neto); B y C muestran precios finales (va por el total).
+  if (it.descripcion) {
+    const base = [1, 3].includes(Number(tipo)) ? neto : total;
+    inv.items = [{ descripcion: it.descripcion, cantidad: 1, unidadMedida: 'unidades', precioUnitario: base, subtotal: base }];
+  }
+  // 2.8.11: datos de la operación, el email del cliente y, en servicios, el período facturado.
+  const ex = it.extras || {};
+  if (Array.isArray(ex.condicionesVenta) && ex.condicionesVenta.length) inv.condicionesVenta = ex.condicionesVenta;
+  if (Array.isArray(ex.referenciaComercial) && ex.referenciaComercial.length) inv.referenciaComercial = ex.referenciaComercial;
+  if (Array.isArray(ex.actividades) && ex.actividades.length) inv.actividades = ex.actividades;
+  if (it.email) inv.receptorEmail = it.email;
+  const per = Number(inv.concepto) !== 1 ? fechasDelPeriodo(it.periodo) : null;
+  if (per) { inv.fechaServicioDesde = per.desde; inv.fechaServicioHasta = per.hasta; }
+  if (extra.enviarPorEmail === true) inv.enviarPorEmail = true;
+  return inv;
+}
+
 /** Emite el comprobante de un item por WSFEv1 y guarda el CAE. */
 async function emitirItem(loteId, itemId, extra = {}) {
   const lote = (await db.query('SELECT * FROM lotes WHERE id=$1', [loteId])).rows[0];
@@ -232,44 +305,14 @@ async function emitirItem(loteId, itemId, extra = {}) {
   const it = claim.rows[0];
 
   try {
-    const tipo = it.tipo_comprobante || extra.tipoComprobante;
-    const pv = it.punto_venta || extra.puntoVenta;
-    if (!tipo || !pv) throw Object.assign(new Error('El item necesita tipoComprobante y puntoVenta'), { httpStatus: 422 });
-    // Si solo se cargo el total (caso tipico Factura C / monotributo), el neto = total
-    // y no hay IVA. Si vino el desglose, se respeta.
-    const total = Number(it.importe_total ?? 0);
-    let neto = it.importe_neto != null ? Number(it.importe_neto) : null;
-    let iva = it.importe_iva != null ? Number(it.importe_iva) : null;
-    if (neto == null && iva == null) { neto = total; iva = 0; }
-    else { neto = neto ?? 0; iva = iva ?? 0; }
-
-    const inv = {
-      puntoVenta: pv,
-      tipoComprobante: tipo,
-      concepto: it.concepto || 1,
-      tipoDocReceptor: it.doc_tipo || 99,
-      nroDocReceptor: it.doc_nro || '0',
-      condicionIvaReceptor: it.condicion_iva ?? extra.condicionIvaReceptor,
-      importeNeto: neto,
-      importeIva: iva,
-      importeTotal: total,
-      alicuotasIva: iva > 0 ? [{ id: alicuotaId(neto, iva, it.alicuota_id ?? extra.alicuotaId), baseImponible: neto, importe: iva }] : [],
-      idempotencyKey: `lote-${loteId}-item-${itemId}`,
-      receptorNombre: it.nombre,
-    };
-    // La descripción no viaja a ARCA: es la línea de detalle del PDF. A discrimina IVA (va por el
-    // neto); B y C muestran precios finales (va por el total).
-    if (it.descripcion) {
-      const base = [1, 3].includes(Number(tipo)) ? neto : total;
-      inv.items = [{ descripcion: it.descripcion, cantidad: 1, unidadMedida: 'unidades', precioUnitario: base, subtotal: base }];
-    }
+    const inv = invDeItem(it, loteId, extra);
     const r = await wsfev1.authorizeInvoice(lote.cuit, inv);
     if (!r.aprobado) throw Object.assign(new Error('ARCA rechazó la emisión: ' + (r.errores?.[0]?.message || r.observaciones?.[0]?.message || 'ver detalle')), { httpStatus: 422, extra: r });
     await db.query(
       `UPDATE lote_items SET estado='emitido', cae=$1, numero=$2, cae_vto=to_date($3,'YYYYMMDD'), resuelto_at=now() WHERE id=$4`,
       [r.cae, r.numero, r.caeVencimiento, itemId],
     );
-    return { ...it, estado: 'emitido', cae: r.cae, numero: r.numero, comprobante: r };
+    return { ...it, estado: 'emitido', cae: r.cae, numero: r.numero, comprobante: r, ...(r.email ? { email_envio: r.email } : {}) };
   } catch (e) {
     // Fallo antes de emitir: devolver el item a 'pendiente' para poder reintentar.
     await db.query("UPDATE lote_items SET estado='pendiente' WHERE id=$1 AND estado='emitiendo'", [itemId]).catch(() => {});
@@ -285,7 +328,7 @@ async function emitirLote(loteId, extra = {}) {
   for (const it of pend) {
     try {
       const r = await emitirItem(loteId, it.id, extra);
-      resultados.push({ id: it.id, ok: true, cae: r.cae, numero: r.numero });
+      resultados.push({ id: it.id, ok: true, cae: r.cae, numero: r.numero, ...(r.email_envio ? { email: r.email_envio } : {}) });
     } catch (e) {
       resultados.push({ id: it.id, ok: false, error: e.message });
     }
@@ -344,4 +387,4 @@ async function exportCsv(loteId) {
 
 module.exports = { crear, plantillaCsv, listar, detalle, emitirItem, emitirLote, marcarRecibido, validarRecibido, solicitarItem, exportCsv, aging, cuitDe, ESTADOS,
   // Expuestos para tests unitarios (funciones puras).
-  _internos: { parseCsv, normItem, alicuotaId, n, pInt } };
+  _internos: { parseCsv, normItem, invDeItem, fechasDelPeriodo, alicuotaId, n, pInt } };

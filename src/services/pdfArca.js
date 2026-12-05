@@ -13,7 +13,7 @@ const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
 const { config } = require('../config');
 const { condicionIvaLabel } = require('./reglas-comprobante');
-const { ARCA_PATHS, LETRA, condicionEmisor, DOC_TIPO, ymd, qrUrl } = require('./pdfComun');
+const { ARCA_PATHS, LETRA, condicionEmisor, DOC_TIPO, ymd, qrUrl, numero, tributosDetalle, datosFce } = require('./pdfComun');
 
 const NEGRO = '#000000';
 const GRIS_TABLA = '#cccccc';
@@ -27,8 +27,13 @@ const NOMBRE_TIPO = {
   6: 'FACTURA', 7: 'NOTA DE DEBITO', 8: 'NOTA DE CREDITO',
   11: 'FACTURA', 12: 'NOTA DE DEBITO', 13: 'NOTA DE CREDITO',
   51: 'FACTURA', 52: 'NOTA DE DEBITO', 53: 'NOTA DE CREDITO',
+  4: 'RECIBO', 9: 'RECIBO', 15: 'RECIBO', 54: 'RECIBO',
+  201: 'FACTURA DE CRÉDITO ELECTRÓNICA MiPyMEs (FCE)', 206: 'FACTURA DE CRÉDITO ELECTRÓNICA MiPyMEs (FCE)', 211: 'FACTURA DE CRÉDITO ELECTRÓNICA MiPyMEs (FCE)',
+  202: 'NOTA DE DÉBITO ELECTRÓNICA MiPyMEs (FCE)', 207: 'NOTA DE DÉBITO ELECTRÓNICA MiPyMEs (FCE)', 212: 'NOTA DE DÉBITO ELECTRÓNICA MiPyMEs (FCE)',
+  203: 'NOTA DE CRÉDITO ELECTRÓNICA MiPyMEs (FCE)', 208: 'NOTA DE CRÉDITO ELECTRÓNICA MiPyMEs (FCE)', 213: 'NOTA DE CRÉDITO ELECTRÓNICA MiPyMEs (FCE)',
   19: 'FACTURA',
 };
+const FCE_FACTURA = new Set([201, 206, 211]);
 const IVA_PCT = { 3: '0%', 4: '10,5%', 5: '21%', 6: '27%', 8: '5%', 9: '2,5%' };
 // Orden en que RCEL lista las alicuotas en los totales de una factura A.
 const IVA_ORDEN = [6, 5, 4, 8, 9, 3];
@@ -74,7 +79,10 @@ function pagina(doc, cmp, emisor, copia, qrPng) {
 
   // Comprobante (derecha)
   const RX = MID + 42;
-  doc.font('Helvetica-Bold').fontSize(20).text(NOMBRE_TIPO[tipo] || 'COMPROBANTE', RX, 60);
+  // Los nombres largos de FCE van en dos renglones más chicos, sin pisar el punto de venta.
+  const nombreTipo = NOMBRE_TIPO[tipo] || 'COMPROBANTE';
+  if (nombreTipo.length > 18) doc.font('Helvetica-Bold').fontSize(10.5).text(nombreTipo, RX, 60, { width: R - RX - 6, height: 30 });
+  else doc.font('Helvetica-Bold').fontSize(20).text(nombreTipo, RX, 60);
   doc.fontSize(8.5).text('Punto de Venta:', RX, 94, { continued: true }).fontSize(9.5).text(`  ${String(cmp.punto_venta).padStart(5, '0')}`, { continued: true })
     .fontSize(8.5).text('      Comp. Nro:', { continued: true }).fontSize(9.5).text(`  ${String(cmp.numero).padStart(8, '0')}`);
   doc.fontSize(8.5).text('Fecha de Emisión:', RX, 109, { continued: true }).fontSize(9.5).text(`  ${ymd(cmp.fecha)}`);
@@ -93,6 +101,21 @@ function pagina(doc, cmp, emisor, copia, qrPng) {
     doc.font('Helvetica-Bold').text('Hasta:', 214, py, { continued: true }).font('Helvetica').text(` ${ymd(raw.fechaServicioHasta || cmp.fecha)}`, { lineBreak: false });
     doc.font('Helvetica-Bold').text('Fecha de Vto. para el pago:', 366, py, { continued: true }).font('Helvetica').text(` ${ymd(raw.fechaVtoPago || cmp.fecha)}`, { lineBreak: false });
     y += 20;
+  }
+
+  // ---------- Factura de Crédito Electrónica MiPyME: CBU, alias, transferencia y vencimiento ----------
+  const fce = datosFce(raw);
+  if (FCE_FACTURA.has(tipo)) {
+    doc.rect(L, y, R - L, 30).stroke();
+    etiquetaValor(doc, L + 8, y + 6, 'CBU del Emisor:', fce.cbu || '', { tam: 8 });
+    if (fce.alias) etiquetaValor(doc, 300, y + 6, 'Alias:', fce.alias, { tam: 8 });
+    etiquetaValor(doc, L + 8, y + 18, 'Transferencia:', fce.transferencia || '', { tam: 8 });
+    if (!servicios) etiquetaValor(doc, 366, y + 18, 'Fecha de Vto. para el pago:', ymd(raw.fechaVtoPago || cmp.fecha), { tam: 8 });
+    y += 30;
+  } else if (fce.anulacion) {
+    doc.rect(L, y, R - L, 18).stroke();
+    etiquetaValor(doc, L + 8, y + 5, 'Comprobante de anulación:', fce.anulacion === 'S' ? 'Sí' : 'No', { tam: 8 });
+    y += 18;
   }
 
   // ---------- Receptor ----------
@@ -147,10 +170,12 @@ function pagina(doc, cmp, emisor, copia, qrPng) {
     const alto = Math.max(10, doc.heightOfString(desc, { width: wDesc }));
     const sub = Number(it.subtotal ?? (Number(it.cantidad ?? 1) * Number(it.precioUnitario ?? 0)));
     const bonifPct = Number(it.bonifPct ?? 0);
+    // Cantidad y precio unitario con los decimales elegidos al facturar (2 a 6, como RCEL).
+    const dec = raw.decimales || 2;
     const celdas = esA
-      ? [it.codigo || '', desc, importe(it.cantidad ?? 1), it.unidadMedida || 'unidades', importe(it.precioUnitario ?? sub), importe(bonifPct), importe(sub),
+      ? [it.codigo || '', desc, numero(it.cantidad ?? 1, dec), it.unidadMedida || 'unidades', numero(it.precioUnitario ?? sub, dec), importe(bonifPct), importe(sub),
         IVA_PCT[Number(it.alicuotaIva ?? alicuotaUnica)] || ({ E: 'Exento', N: 'No Grav.' })[it.alicuotaIva] || '', importe(it.subtotalConIva ?? (sub * (1 + (parseFloat(String(IVA_PCT[Number(it.alicuotaIva ?? alicuotaUnica)] || '0').replace(',', '.')) / 100))))]
-      : [it.codigo || '', desc, importe(it.cantidad ?? 1), it.unidadMedida || 'unidades', importe(it.precioUnitario ?? sub), importe(bonifPct),
+      : [it.codigo || '', desc, numero(it.cantidad ?? 1, dec), it.unidadMedida || 'unidades', numero(it.precioUnitario ?? sub, dec), importe(bonifPct),
         importe(it.importeBonificacion ?? 0), importe(sub)];
     for (const [i, [, x, w]] of col.entries()) {
       const centro = i === 3;
@@ -188,8 +213,29 @@ function pagina(doc, cmp, emisor, copia, qrPng) {
     doc.font('Helvetica').text(`IVA Contenido: $ ${importe(raw.importeIva || 0)}`, L + 10, TY + 30);
     doc.text(`Otros Impuestos Nacionales Indirectos: $ ${importe(raw.importeTributos || 0)}`, L + 10, TY + 42);
   }
-  if (raw.moneda && raw.moneda !== 'PES') {
+  const conMoneda = raw.moneda && raw.moneda !== 'PES';
+  if (conMoneda) {
     doc.font('Helvetica').fontSize(7.5).text(`Moneda: ${raw.moneda}   Cotización: $ ${importe(raw.cotizacion || 1)}`, L + 10, TY + TH - 16);
+  }
+  // Detalle de otros tributos (como RCEL): a la izquierda de los totales, debajo de la leyenda de
+  // transparencia fiscal si la hay.
+  const tribs = tributosDetalle(raw);
+  if (tribs.length) {
+    const transparencia = letra === 'B' && (condRecId === 5 || (!condRecId && docTipo === 99));
+    let ry = TY + (transparencia ? 56 : 8);
+    const tope = TY + TH - (conMoneda ? 20 : 4);
+    const tcol = [['Otros tributos', L + 8, 112], ['Detalle', L + 120, 74], ['Alíc. %', L + 194, 34], ['Importe', L + 228, 50]];
+    doc.font('Helvetica-Bold').fontSize(6.5);
+    for (const [i, [t, x, w]] of tcol.entries()) doc.text(t, x, ry, { width: w, align: i >= 2 ? 'right' : 'left', lineBreak: false });
+    ry += 9;
+    doc.font('Helvetica').fontSize(6.5);
+    const caben = Math.max(0, Math.floor((tope - ry) / 8.5));
+    for (const t of tribs.slice(0, caben)) {
+      const celdas = [t.nombre, t.detalle, importe(t.alicuota), importe(t.importe)];
+      for (const [i, [, x, w]] of tcol.entries()) doc.text(celdas[i], x, ry, { width: w, height: 8, ellipsis: true, align: i >= 2 ? 'right' : 'left', lineBreak: false });
+      ry += 8.5;
+    }
+    if (tribs.length > caben) doc.font('Helvetica-Oblique').text(`... y ${tribs.length - caben} más`, L + 8, ry, { lineBreak: false });
   }
 
   // ---------- Pie ----------

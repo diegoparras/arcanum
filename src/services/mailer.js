@@ -77,4 +77,18 @@ async function send(to, subject, text) {
   return { enviado: true, to };
 }
 
-module.exports = { notify, enabled, send };
+/** ¿Se pueden mandar emails a terceros (comprobantes a receptores)? Alcanza con el SMTP. */
+function puedeEnviar() {
+  return !!process.env.ARCANUM_SMTP_HOST;
+}
+
+/** Email a un tercero con adjuntos (el comprobante al receptor): sin el prefijo "[Arcanum]". */
+async function enviarConAdjunto({ to, subject, text, attachments = [] }) {
+  const t = init();
+  if (!t) throw Object.assign(new Error('SMTP no configurado (definí ARCANUM_SMTP_HOST)'), { httpStatus: 422 });
+  if (!to) throw Object.assign(new Error('Falta el destinatario'), { httpStatus: 422 });
+  await t.sendMail({ from: process.env.ARCANUM_SMTP_FROM || 'arcanum@localhost', to, subject, text, attachments });
+  return { enviado: true, to };
+}
+
+module.exports = { notify, enabled, send, puedeEnviar, enviarConAdjunto };

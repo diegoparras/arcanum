@@ -47,9 +47,11 @@ function cargarUi(responder = () => undefined, { estricto = false } = {}) {
     return elementos.get(sel);
   };
   const pedidos = [];
+  const envios = []; // { url, body } de cada pedido, para revisar lo que se manda
   const pendiente = new Promise(() => {});
-  const fetch = async (url) => {
+  const fetch = async (url, opts = {}) => {
     pedidos.push(String(url));
+    envios.push({ url: String(url), body: opts && opts.body });
     let r = responder(String(url));
     if (r === undefined) return pendiente;
     r = await r;
@@ -73,7 +75,7 @@ function cargarUi(responder = () => undefined, { estricto = false } = {}) {
   contexto.globalThis = contexto;
   vm.createContext(contexto);
   vm.runInContext(principal, contexto, { filename: 'public/index.html (script)' });
-  return { ui: contexto, $: el, pedidos };
+  return { ui: contexto, $: el, pedidos, envios };
 }
 
 module.exports = { elemento, cargarUi };

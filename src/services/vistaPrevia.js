@@ -19,20 +19,12 @@ const { analizarPadron } = require('./contribuyente');
 const { config } = require('../config');
 const { normalizeCuit } = require('../auth/tenants');
 
-const TIPOS = {
-  1: 'Factura A', 2: 'Nota de Debito A', 3: 'Nota de Credito A',
-  6: 'Factura B', 7: 'Nota de Debito B', 8: 'Nota de Credito B',
-  11: 'Factura C', 12: 'Nota de Debito C', 13: 'Nota de Credito C',
-  51: 'Factura M', 52: 'Nota de Debito M', 53: 'Nota de Credito M',
-  201: 'Factura de Credito Electronica MiPyME A', 202: 'Nota de Debito Electronica MiPyME A', 203: 'Nota de Credito Electronica MiPyME A',
-  206: 'Factura de Credito Electronica MiPyME B', 207: 'Nota de Debito Electronica MiPyME B', 208: 'Nota de Credito Electronica MiPyME B',
-  211: 'Factura de Credito Electronica MiPyME C', 212: 'Nota de Debito Electronica MiPyME C', 213: 'Nota de Credito Electronica MiPyME C',
-};
+const TIPOS = Object.fromEntries(require('./datosOperacion').TIPOS_COMPROBANTE);
 const LETRA = {
-  1: 'A', 2: 'A', 3: 'A', 201: 'A', 202: 'A', 203: 'A',
-  6: 'B', 7: 'B', 8: 'B', 206: 'B', 207: 'B', 208: 'B',
-  11: 'C', 12: 'C', 13: 'C', 211: 'C', 212: 'C', 213: 'C',
-  51: 'M', 52: 'M', 53: 'M',
+  1: 'A', 2: 'A', 3: 'A', 4: 'A', 201: 'A', 202: 'A', 203: 'A',
+  6: 'B', 7: 'B', 8: 'B', 9: 'B', 206: 'B', 207: 'B', 208: 'B',
+  11: 'C', 12: 'C', 13: 'C', 15: 'C', 211: 'C', 212: 'C', 213: 'C',
+  51: 'M', 52: 'M', 53: 'M', 54: 'M',
 };
 const NOTAS = new Set([2, 3, 7, 8, 12, 13, 52, 53, 202, 203, 207, 208, 212, 213]);
 const DOC_TIPOS = { 80: 'CUIT', 86: 'CUIL', 87: 'CDI', 89: 'LE', 90: 'LC', 91: 'CI extranjera', 94: 'Pasaporte', 96: 'DNI', 99: 'Consumidor final (sin identificar)' };
@@ -149,11 +141,24 @@ function revisarComprobante(inv = {}, o = {}) {
     [datosOperacion.condicionVentaTexto, inv.condicionesVenta],
     [datosOperacion.normalizarActividades, inv.actividades],
     [datosOperacion.normalizarEmail, inv.receptorEmail],
+    [datosOperacion.opcionalesOperacion, inv],
+    [(x) => datosOperacion.asociadosOperacion(x, inv.cuit), inv],
+    [datosOperacion.normalizarDecimales, inv.decimales],
   ]) {
     try {
       fn(valor);
     } catch (e) {
       problemas.push(e.message);
+    }
+  }
+  // Comprobantes asociados que ARCA no admite para este tipo (manual WSFEv1, error 10040).
+  if (Array.isArray(inv.comprobantesAsociados) && inv.comprobantesAsociados.length) {
+    const permitidos = datosOperacion.asociables(tipo);
+    const malos = inv.comprobantesAsociados.map((a) => Number(a && a.tipo)).filter((t) => !permitidos.includes(t));
+    if (malos.length) {
+      advertencias.push(permitidos.length
+        ? `A un comprobante ${TIPOS[tipo] || tipo} ARCA le admite como asociados los tipos ${permitidos.join(', ')}; vino ${malos.join(', ')}.`
+        : `Un comprobante ${TIPOS[tipo] || tipo} no lleva comprobantes asociados en ARCA; vino ${malos.join(', ')}.`);
     }
   }
   // Las lineas de detalle solo van al PDF, pero tienen que contar lo mismo que los importes:
