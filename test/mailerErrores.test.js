@@ -24,6 +24,24 @@ test('usuario o clave rechazados (EAUTH / 535)', () => {
   }
 });
 
+test('cada mensaje trae la respuesta textual del servidor de correo, para saber la causa exacta', () => {
+  const e = explicarErrorSmtp(smtpError({ code: 'EAUTH', responseCode: 535, command: 'AUTH PLAIN', response: '535 Invalid username or password', message: 'Invalid login: 535 Invalid username or password' }));
+  assert.match(e.message, /Respuesta del servidor: 535 Invalid username or password/);
+  const sin = explicarErrorSmtp(smtpError({ code: 'ECONNECTION', message: 'Connection timeout' }));
+  assert.match(sin.message, /Respuesta del servidor: Connection timeout/);
+});
+
+test('la respuesta nunca repite la clave aunque el servidor la devuelva', () => {
+  const ant = process.env.ARCANUM_SMTP_PASS;
+  process.env.ARCANUM_SMTP_PASS = 're_secreta123456';
+  try {
+    const e = explicarErrorSmtp(smtpError({ code: 'EAUTH', responseCode: 535, response: '535 bad key re_secreta123456' }));
+    assert.doesNotMatch(e.message, /re_secreta123456/);
+  } finally {
+    if (ant === undefined) delete process.env.ARCANUM_SMTP_PASS; else process.env.ARCANUM_SMTP_PASS = ant;
+  }
+});
+
 test('remitente rechazado (550/553 en el MAIL FROM): dominio sin verificar', () => {
   const e = explicarErrorSmtp(smtpError({ code: 'EENVELOPE', responseCode: 550, command: 'MAIL FROM', message: 'Mail command failed: 550 domain not verified' }));
   assert.match(e.message, /ARCANUM_SMTP_FROM/);

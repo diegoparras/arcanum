@@ -3,6 +3,13 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.13] - 2026-12-04
+
+### Corregido
+- El mensaje de un error del servidor de correo trae también su respuesta textual (por ejemplo,
+  "535 Invalid username or password"), para saber la causa exacta. Si la respuesta incluyera la
+  clave, se tapa.
+
 ## [2.8.12] - 2026-12-04
 
 ### Corregido

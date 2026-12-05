@@ -89,20 +89,23 @@ function puedeEnviar() {
 function explicarErrorSmtp(e) {
   if (!e || e.httpStatus) return e;
   const cod = Number(e.responseCode) || 0;
-  const respuesta = String(e.response || e.message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  let respuesta = String(e.response || e.message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const pass = process.env.ARCANUM_SMTP_PASS;
+  if (pass && pass.length >= 4) respuesta = respuesta.split(pass).join('[clave]');
+  const conRespuesta = (m) => (respuesta && !m.includes(respuesta) ? `${m} Respuesta del servidor: ${respuesta}` : m);
   let msg;
   if (cod === 530 || /authentication required/i.test(respuesta)) {
     msg = 'El servidor de correo pide usuario y clave y Arcanum no los mandó: cargá ARCANUM_SMTP_USER y ARCANUM_SMTP_PASS (en Resend, el usuario es "resend" y la clave, la API key).';
   } else if (e.code === 'EAUTH' || cod === 535 || cod === 534) {
     msg = 'El servidor de correo rechazó el usuario o la clave: revisá ARCANUM_SMTP_USER y ARCANUM_SMTP_PASS.';
   } else if ([550, 551, 553, 554].includes(cod) && /MAIL FROM/i.test(String(e.command || '') + respuesta)) {
-    msg = `El servidor de correo rechazó el remitente: revisá ARCANUM_SMTP_FROM (tiene que ser de un dominio verificado en el servicio de correo). Respuesta: ${respuesta}`;
+    msg = `El servidor de correo rechazó el remitente: revisá ARCANUM_SMTP_FROM (tiene que ser de un dominio verificado en el servicio de correo).`;
   } else if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ECONNREFUSED', 'EDNS'].includes(e.code)) {
     msg = 'No se pudo conectar con el servidor de correo: revisá ARCANUM_SMTP_HOST y ARCANUM_SMTP_PORT (si el 465 está bloqueado, probá con 587).';
   } else {
-    msg = `El servidor de correo rechazó el envío${respuesta ? `: ${respuesta}` : '.'}`;
+    msg = 'El servidor de correo rechazó el envío.';
   }
-  return Object.assign(new Error(msg), { httpStatus: 502 });
+  return Object.assign(new Error(conRespuesta(msg)), { httpStatus: 502 });
 }
 
 /** Email a un tercero con adjuntos (el comprobante al receptor): sin el prefijo "[Arcanum]". */
