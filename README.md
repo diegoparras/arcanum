@@ -13,7 +13,7 @@ Gateway REST self-hosted para los Web Services de ARCA (ex AFIP), con panel web,
 [![Imagen Docker](https://img.shields.io/badge/imagen-ghcr.io-27408b)](https://github.com/diegoparras/arcanum/pkgs/container/arcanum)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-27408b)](LICENSE)
 
-[**Guía de instalación (PDF)**](docs/guias/arcanum-guia-instalacion.pdf) · [**Guía de uso (PDF)**](docs/guias/arcanum-guia-uso.pdf) · [**Instalar ya**](#instalalo-en-minutos)
+[**Guía de instalación (PDF)**](docs/guias/arcanum-guia-instalacion.pdf) · [**Guía de uso (PDF)**](docs/guias/arcanum-guia-uso.pdf) · [**Instalar ya**](#instalalo-en-minutos) · [**English**](README.en.md)
 
 </div>
 

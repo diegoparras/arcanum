@@ -76,6 +76,35 @@ igual de simple y más estable.
 
 ---
 
+## Opción C — Hostings administrados (PikaPods, Railway, Elestio, Coolify, Dokploy…)
+
+Cualquier plataforma que corra una imagen Docker con un Postgres al lado sirve. Toda la configuración:
+
+| Qué | Valor |
+|---|---|
+| Imagen | `ghcr.io/diegoparras/arcanum:latest` (multi‑arquitectura, corre con un usuario sin privilegios) |
+| Puerto | `8094` (HTTP; delante va el HTTPS de la plataforma) |
+| Volumen | `/data` (caché y archivos transitorios; los certificados van a Postgres) |
+| Base | Postgres 16 o superior: `DATABASE_URL`, o `POSTGRES_HOST`, `POSTGRES_USER`, `POSTGRES_PASSWORD` y `POSTGRES_DB` |
+| Chequeo de salud | `GET /api/health` → `200` (también viene en la imagen) |
+| Obligatorias | `ARCANUM_ENV=prod`, `ARCANUM_MASTER_KEY` (64 hex: `openssl rand -hex 32`), `ARCANUM_ADMIN_USER`, `ARCANUM_ADMIN_PASS` |
+| Recomendadas | `ARCANUM_API_KEY` (si no, se genera en un archivo del volumen), `ARCANUM_PUBLIC_URL` |
+| Opcionales | `FISHERBOY_URL` y `FISHERBOY_TOKEN` (Mis Comprobantes y Mis Retenciones), SMTP, OIDC: ver `.env.example` |
+
+- **`ARCANUM_MASTER_KEY` no se genera en producción**, a propósito: cifra las claves privadas de los
+  certificados y no tiene que quedar en el mismo volumen que los datos y las copias. Cargala en los
+  secretos de la plataforma y respaldala en otro lado: sin ella no se descifran los certificados.
+- **Poné `ARCANUM_ADMIN_PASS` y `ARCANUM_API_KEY`**: sin ellas, la contraseña del primer admin y la
+  clave de API se generan en archivos del volumen (nunca en los registros), que en un hosting
+  administrado pueden no estar a mano.
+- **A verificar en cada plataforma**: los web services de ARCA responden desde servidores fuera de
+  Argentina, pero el portal (Mis Comprobantes, Mis Retenciones) puede pedir más captchas desde un
+  centro de datos del exterior.
+
+En inglés: [README.en.md](README.en.md#managed-hosting-pikapods-railway-elestio-coolify-dokploy).
+
+---
+
 ## Verificar que quedó arriba
 
 ```bash
