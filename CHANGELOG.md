@@ -3,6 +3,17 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.15] - 2026-12-22
+
+### Documentación
+- **Lista para hostings administrados** (PikaPods, Railway, Elestio, Coolify, Dokploy): `DESPLIEGUE.md`
+  suma la "Opción C" con la configuración completa (imagen, puerto, volumen, base, chequeo de salud y
+  variables obligatorias, recomendadas y opcionales), y por qué `ARCANUM_MASTER_KEY` no se genera en
+  producción.
+- **README en inglés** (`README.en.md`), para las plataformas y los usuarios de afuera, con el enlace
+  desde el README.
+- La imagen declara su licencia (MIT) en sus etiquetas: antes figuraba como "sin especificar".
+
 ## [2.8.14] - 2026-12-04
 
 ### Corregido
