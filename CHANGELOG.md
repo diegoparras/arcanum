@@ -3,6 +3,19 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 Versionado semántico ([SemVer](https://semver.org/lang/es/)).
 
+## [2.8.16] - 2026-12-31
+
+### Seguridad
+- `node-forge` pasa a 1.7.0 (certificados y firma de los pedidos a ARCA) y `fast-xml-parser` a 5.12.2
+  (lectura de las respuestas): cierran los avisos publicados. La firma que se envía a ARCA es idéntica,
+  byte a byte, a la de la versión anterior.
+- La imagen usa Node 24.24.0, la versión de seguridad del 9/12.
+- Herramientas de desarrollo (no van en la imagen): `js-yaml` 4.3.3 y `cross-spawn` 7.1.2.
+
+### Corregido
+- Alta de un CUIT: si la razón social tenía comillas curvas o guion largo, el pedido de certificado
+  (CSR) salía ilegible y no servía para subirlo a ARCA. Ahora sale bien.
+
 ## [2.8.15] - 2026-12-22
 
 ### Documentación
